@@ -133,6 +133,89 @@ TEST(FunctionTest, PowTest) {
   EXPECT_EQ(std::get<double>(result), std::pow(arg, x));
 }
 
+TEST(FunctionTest, PowTestLargeExponent) {
+  int32_t bases[] = {2, -2, 0};
+  int32_t exponents[] = {32767, 32768, 65536, -1, -32768, -32769, -65536, 100000, -100000};
+  for (int32_t base : bases) {
+    for (int32_t exponent : exponents) {
+      std::unique_ptr<FunctionRegistry> func_registry;
+      EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+      std::vector<std::unique_ptr<ExecNode>> args_list;
+      args_list.emplace_back(new ConstantValueNode(base));
+      args_list.emplace_back(new ConstantValueNode(exponent));
+      auto op_node = std::unique_ptr<ExecNode>(new FunctionNode("pow", std::move(args_list)));
+      ExecEngine exec_engine;
+      auto st = exec_engine.Compile(op_node, func_registry);
+      ASSERT_TRUE(st.ok()) << "pow(" << base << ", " << exponent << ")";
+      RetType result;
+      EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
+      double expected = std::pow(base, exponent);
+      double actual = std::get<double>(result);
+      if (std::isinf(expected)) {
+        EXPECT_TRUE(std::isinf(actual)) << "pow(" << base << ", " << exponent << ")";
+      } else {
+        EXPECT_EQ(actual, expected) << "pow(" << base << ", " << exponent << ")";
+      }
+    }
+  }
+}
+
+TEST(FunctionTest, PowTestI64Base) {
+  int64_t bases[] = {2, -2, 0};
+  int32_t exponents[] = {3, 10, -3, 32768, -32769};
+  for (int64_t base : bases) {
+    for (int32_t exponent : exponents) {
+      std::unique_ptr<FunctionRegistry> func_registry;
+      EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+      std::vector<std::unique_ptr<ExecNode>> args_list;
+      args_list.emplace_back(new ConstantValueNode(base));
+      args_list.emplace_back(new ConstantValueNode(exponent));
+      auto op_node = std::unique_ptr<ExecNode>(new FunctionNode("pow", std::move(args_list)));
+      ExecEngine exec_engine;
+      auto st = exec_engine.Compile(op_node, func_registry);
+      ASSERT_TRUE(st.ok()) << "pow(" << base << ", " << exponent << ")";
+      RetType result;
+      EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
+      double expected = std::pow(static_cast<double>(base), exponent);
+      double actual = std::get<double>(result);
+      if (std::isinf(expected)) {
+        EXPECT_TRUE(std::isinf(actual)) << "pow(" << base << ", " << exponent << ")";
+      } else {
+        EXPECT_EQ(actual, expected) << "pow(" << base << ", " << exponent << ")";
+      }
+    }
+  }
+}
+
+TEST(FunctionTest, PowTestExplicitExponentCast) {
+  int64_t exponent = 65536;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  std::vector<std::unique_ptr<ExecNode>> cast_args;
+  cast_args.emplace_back(new ConstantValueNode(exponent));
+  auto cast_node = std::unique_ptr<ExecNode>(new FunctionNode("CastI32", std::move(cast_args)));
+  std::vector<std::unique_ptr<ExecNode>> args_list;
+  args_list.emplace_back(new ConstantValueNode(2));
+  args_list.emplace_back(std::move(cast_node));
+  auto op_node = std::unique_ptr<ExecNode>(new FunctionNode("pow", std::move(args_list)));
+  ExecEngine exec_engine;
+  ASSERT_TRUE(exec_engine.Compile(op_node, func_registry).ok());
+  RetType result;
+  ASSERT_TRUE(exec_engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<double>(result), std::pow(2, static_cast<int32_t>(exponent)));
+}
+
+TEST(FunctionTest, PowTestUnsupportedExponentType) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  std::vector<std::unique_ptr<ExecNode>> args_list;
+  args_list.emplace_back(new ConstantValueNode(2));
+  args_list.emplace_back(new ConstantValueNode(int64_t{3}));
+  auto op_node = std::unique_ptr<ExecNode>(new FunctionNode("pow", std::move(args_list)));
+  ExecEngine exec_engine;
+  EXPECT_FALSE(exec_engine.Compile(op_node, func_registry).ok());
+}
+
 TEST(FunctionTest, SinTest) {
   double arg = 3432432;
   std::unique_ptr<FunctionRegistry> func_registry;

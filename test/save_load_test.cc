@@ -38,7 +38,7 @@ int32_t LoadI32(void* data, int32_t i) { return reinterpret_cast<int32_t*>(data)
 
 std::unique_ptr<FunctionRegistry> MakeRegistry() {
   std::unique_ptr<FunctionRegistry> reg;
-  FunctionRegistryFactory::CreateFunctionRegistry(&reg);
+  (void)FunctionRegistryFactory::CreateFunctionRegistry(&reg);
   return reg;
 }
 
