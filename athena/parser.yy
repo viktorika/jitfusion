@@ -42,6 +42,10 @@
   }
 }
 
+%code {
+  #include "diagnostic.h"
+}
+
 %parse-param { yyscan_t scanner }
 %lex-param { yyscan_t scanner }
 
@@ -201,9 +205,14 @@ term:
 | function { $$ = std::move($1); }
 | boolean { $$ = std::move($1); }
 | "(" term ")" { $$ = std::move($2); }
-| IDENTIFIER { $$ = WithLoc(builder.MakeRefNode(std::move($1),
-                                                        static_cast<int>(@$.begin.line), static_cast<int>(@$.begin.column),
-                                                        static_cast<int>(@$.end.line), static_cast<int>(@$.end.column)), @$, builder.GetSourceCode()); }
+| IDENTIFIER {
+    auto node = builder.MakeRefNode($1);
+    if (!node) {
+      error(@1, "variable '" + $1 + "' is not defined");
+      YYABORT;
+    }
+    $$ = WithLoc(std::move(node), @$, builder.GetSourceCode());
+  }
 | ENTRY_ARG { $$ = WithLoc(std::unique_ptr<jitfusion::EntryArgumentNode>(new jitfusion::EntryArgumentNode), @$, builder.GetSourceCode()); }
 | EXEC_CTX { $$ = WithLoc(std::unique_ptr<jitfusion::ExecContextNode>(new jitfusion::ExecContextNode), @$, builder.GetSourceCode()); }
 | OUTPUT { $$ = WithLoc(std::unique_ptr<jitfusion::OutputNode>(new jitfusion::OutputNode), @$, builder.GetSourceCode()); }
@@ -424,7 +433,8 @@ boolean:
 %%
 
 void athena::Parser::error(const location_type &l, const std::string &m) {
-  std::stringstream sstream;
-  sstream << l << ": " << m;
-  builder.parser_error_message_ = sstream.str();
+  jitfusion::Diagnostic diag(jitfusion::Diagnostic::Level::kError, m,
+                             jitfusion::SourceLocation{builder.GetSourceCode(), l.begin.line, l.begin.column,
+                                                       l.end.line, l.end.column});
+  builder.parser_error_message_ = diag.Render();
 }
