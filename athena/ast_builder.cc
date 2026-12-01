@@ -20,6 +20,7 @@ using jitfusion::RefNode;
 Status ProgramAstBuilder::BuildExpression(const std::string& code, std::unique_ptr<ExecNode>* result) {
   statements_.clear();
   var2index_.clear();
+  block_stack_.clear();
   parser_error_message_.clear();
   custom_error_message_.clear();
   source_code_ = code;
@@ -27,9 +28,6 @@ Status ProgramAstBuilder::BuildExpression(const std::string& code, std::unique_p
   location_.initialize(&code);
   if (auto st = Scan(code); !st.ok()) {
     return st;
-  }
-  if (!custom_error_message_.empty()) {
-    return Status::ParseError(custom_error_message_);
   }
   *result = std::move(statements_.back().expression);
   return Status::OK();
@@ -40,6 +38,7 @@ Status ProgramAstBuilder::BuildPipeline(const std::string& code, std::unique_ptr
   std::vector<std::unique_ptr<ExecNode>> args;
   statements_.clear();
   var2index_.clear();
+  block_stack_.clear();
   parser_error_message_.clear();
   custom_error_message_.clear();
   source_code_ = code;
@@ -47,9 +46,6 @@ Status ProgramAstBuilder::BuildPipeline(const std::string& code, std::unique_ptr
   location_.initialize(&code);
   if (auto st = Scan(code); !st.ok()) {
     return st;
-  }
-  if (!custom_error_message_.empty()) {
-    return Status::ParseError(custom_error_message_);
   }
   var_infos.reserve(statements_.size());
   args.reserve(statements_.size());

@@ -201,9 +201,14 @@ term:
 | function { $$ = std::move($1); }
 | boolean { $$ = std::move($1); }
 | "(" term ")" { $$ = std::move($2); }
-| IDENTIFIER { $$ = WithLoc(builder.MakeRefNode(std::move($1),
-                                                        static_cast<int>(@$.begin.line), static_cast<int>(@$.begin.column),
-                                                        static_cast<int>(@$.end.line), static_cast<int>(@$.end.column)), @$, builder.GetSourceCode()); }
+| IDENTIFIER {
+    auto node = builder.MakeRefNode(std::move($1), static_cast<int>(@$.begin.line), static_cast<int>(@$.begin.column),
+                                   static_cast<int>(@$.end.line), static_cast<int>(@$.end.column));
+    if (!node) {
+      YYABORT;
+    }
+    $$ = WithLoc(std::move(node), @$, builder.GetSourceCode());
+  }
 | ENTRY_ARG { $$ = WithLoc(std::unique_ptr<jitfusion::EntryArgumentNode>(new jitfusion::EntryArgumentNode), @$, builder.GetSourceCode()); }
 | EXEC_CTX { $$ = WithLoc(std::unique_ptr<jitfusion::ExecContextNode>(new jitfusion::ExecContextNode), @$, builder.GetSourceCode()); }
 | OUTPUT { $$ = WithLoc(std::unique_ptr<jitfusion::OutputNode>(new jitfusion::OutputNode), @$, builder.GetSourceCode()); }

@@ -4,6 +4,7 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
+#include "ast_builder.h"
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -401,4 +402,78 @@ TEST(RefNodeTest, UndefinedVariableInExpressionMode) {
   auto status = athena.Compile(code, func_registry);
   EXPECT_FALSE(status.ok());
   EXPECT_NE(status.ToString().find("'nonexistent' is not defined"), std::string::npos);
+}
+
+TEST(RefNodeTest, UndefinedVariableAssignmentInExpressionMode) {
+  AthenaExpression athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  const std::string code = "a = missing;\na;";
+
+  auto status = athena.Compile(code, func_registry);
+
+  ASSERT_FALSE(status.ok());
+  const std::string message = status.ToString();
+  EXPECT_NE(message.find("Parse Error:"), std::string::npos) << message;
+  EXPECT_NE(message.find("variable 'missing' is not defined"), std::string::npos) << message;
+  EXPECT_NE(message.find("line 1, column 5"), std::string::npos) << message;
+  EXPECT_NE(message.find("a = missing;"), std::string::npos) << message;
+  EXPECT_NE(message.find("^^^^^^^"), std::string::npos) << message;
+}
+
+TEST(RefNodeTest, UndefinedVariableInReferencedExpression) {
+  AthenaExpression athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  const std::vector<std::string> codes = {
+      "a = missing + 1; a;",  "a = 1 + missing; a;",          "a = -missing; a;",
+      "a = abs(missing); a;", "a = if(true, missing, 1); a;", "a = switch(true, missing, 1); a;",
+  };
+  for (const auto& code : codes) {
+    SCOPED_TRACE(code);
+    auto status = athena.Compile(code, func_registry);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("variable 'missing' is not defined"), std::string::npos) << status.ToString();
+  }
+}
+
+TEST(RefNodeTest, UndefinedVariableStopsAtFirstError) {
+  for (bool expression_mode : {false, true}) {
+    SCOPED_TRACE(expression_mode);
+    athena::ProgramAstBuilder builder;
+    std::unique_ptr<jitfusion::ExecNode> result;
+    const std::string code = "first;\nsecond;";
+
+    auto status = expression_mode ? builder.BuildExpression(code, &result) : builder.BuildPipeline(code, &result);
+
+    ASSERT_FALSE(status.ok());
+    EXPECT_EQ(result, nullptr);
+    const std::string message = status.ToString();
+    EXPECT_NE(message.find("variable 'first' is not defined"), std::string::npos) << message;
+    EXPECT_EQ(message.find("variable 'second' is not defined"), std::string::npos) << message;
+  }
+}
+
+TEST(RefNodeTest, BuilderClearsScopesAfterUndefinedVariable) {
+  for (bool expression_mode : {false, true}) {
+    SCOPED_TRACE(expression_mode);
+    athena::ProgramAstBuilder builder;
+    std::unique_ptr<jitfusion::ExecNode> result;
+    const std::string invalid_code = "outer = 1;\nwhen true {\n  missing;\n}";
+    auto status = builder.BuildPipeline(invalid_code, &result);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("variable 'missing' is not defined"), std::string::npos) << status.ToString();
+
+    const std::string undefined_code = "outer;";
+    status = expression_mode ? builder.BuildExpression(undefined_code, &result)
+                             : builder.BuildPipeline(undefined_code, &result);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("variable 'outer' is not defined"), std::string::npos) << status.ToString();
+
+    const std::string valid_code = "a = 1; a;";
+    status =
+        expression_mode ? builder.BuildExpression(valid_code, &result) : builder.BuildPipeline(valid_code, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_NE(result, nullptr);
+  }
 }
