@@ -289,6 +289,9 @@ U8ListStruct GenBitmap(ListType a, typename ListType::CElementType b, void *exec
     }
     result.data[(i / 8)] = mask_bit;
   }
+  if (i == a.len) {
+    return result;
+  }
   auto last_index = (vec_loop_len / 8);
   result.data[last_index] = 0;
   for (int j = 0; i + j < a.len; j++) {
@@ -348,6 +351,9 @@ U8ListStruct GenBitmapList(ListType a, ListType b, void *exec_context) {
       mask_bit |= (is_true << j);
     }
     result.data[(i / 8)] = mask_bit;
+  }
+  if (i == len) {
+    return result;
   }
   auto last_index = (vec_loop_len / 8);
   result.data[last_index] = 0;
