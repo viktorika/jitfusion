@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <variant>
 #include <vector>
 #include "batch_exec_engine.h"
 #include "exec_engine.h"
@@ -34,6 +33,13 @@ std::unique_ptr<ExecNode> MakeSimpleAddNode(uint32_t lhs, uint32_t rhs) {
   auto l_node = std::unique_ptr<ExecNode>(new ConstantValueNode(lhs));
   auto r_node = std::unique_ptr<ExecNode>(new ConstantValueNode(rhs));
   return std::unique_ptr<ExecNode>(new BinaryOPNode(BinaryOPType::kAdd, std::move(l_node), std::move(r_node)));
+}
+
+std::unique_ptr<ExecNode> MakeVariableRoot(const ConstantValueType& value, bool is_const = false) {
+  auto root = std::make_unique<NoOPNode>(std::vector<std::unique_ptr<ExecNode>>{});
+  root->AppendArgs("tmp", std::make_unique<ConstantValueNode>(value), is_const);
+  root->AppendArgs(std::make_unique<RefNode>("tmp"));
+  return root;
 }
 
 }  // namespace
@@ -228,6 +234,52 @@ TEST(ExecErrorTest, BatchCompileAndExecuteAllSuccess) {
   EXPECT_EQ(std::get<uint32_t>(results[0]), 30U);
   EXPECT_EQ(std::get<uint32_t>(results[1]), 300U);
   EXPECT_EQ(std::get<uint32_t>(results[2]), 3000U);
+}
+
+TEST(ExecErrorTest, BatchCompileIsolatesVariableTypesBetweenRoots) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeVariableRoot(int32_t{42}));
+  nodes.emplace_back(MakeVariableRoot(std::string{"hello"}));
+
+  BatchExecEngine exec_engine;
+  auto st = exec_engine.Compile(nodes, func_registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+
+  RetType result;
+  ASSERT_TRUE(exec_engine.ExecuteAt(0, nullptr, &result).ok());
+  ASSERT_TRUE(exec_engine.ExecuteAt(1, nullptr, &result).ok());
+}
+
+TEST(ExecErrorTest, BatchCompileIsolatesConstVariablesBetweenRoots) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeVariableRoot(int32_t{42}, true));
+  nodes.emplace_back(MakeVariableRoot(int32_t{7}, true));
+
+  BatchExecEngine exec_engine;
+  auto st = exec_engine.Compile(nodes, func_registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+}
+
+TEST(ExecErrorTest, BatchCompileRejectsReferencesToVariablesInOtherRoots) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeVariableRoot(int32_t{42}));
+  nodes.emplace_back(std::make_unique<RefNode>("tmp"));
+
+  BatchExecEngine exec_engine;
+  auto st = exec_engine.Compile(nodes, func_registry);
+  ASSERT_FALSE(st.ok());
+  EXPECT_EQ(st.ToString().find("Parse Error:"), 0U) << st.ToString();
+  EXPECT_NE(st.ToString().find("variable 'tmp' is not defined"), std::string::npos) << st.ToString();
+  EXPECT_EQ(st.ToString().find("[internal]"), std::string::npos) << st.ToString();
 }
 
 TEST(ExecErrorTest, BatchCompileAndExecuteAllWithCtxSuccess) {
