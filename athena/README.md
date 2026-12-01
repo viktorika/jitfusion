@@ -18,7 +18,7 @@ Both classes live in `namespace athena`, are declared in the same header
 
 ## DSL Rule
 
-* 1.The execution process of the entire program is determined by each statement, with each statement ending with a semicolon ";".
+* 1.Each pipeline code string contains a sequence of statements, with each statement ending with a semicolon ";". Statements within one pipeline follow DSL statement order and control-flow semantics; execution order between pipeline code strings is not guaranteed (see [Execution order](#execution-order)).
 
 * 2.The format of a statement must be constructed as follows: {ID} = {Expression}, where ID is understood as a variable name and Expression is an expression. Of course, you can also use just an expression without an ID, and it is still valid. You can also use `let` to declare a constant variable: `let {ID} = {Expression}`. A `let`-declared variable cannot be reassigned later (including inside `when` branches). Attempting to reassign a `let` variable or redeclare an existing variable with `let` will result in a compile-time error.
 
@@ -79,6 +79,24 @@ Note: Variables modified inside `when` branches must maintain the same type as t
 ```
 
 `AthenaExpression` returns a value through the last statement and requires that no write operations occur during the process; otherwise, it results in undefined behavior. `AthenaPipeline` accepts multiple sets of code; each statement requires the user to define a custom store function to write data. The engine performs merge and optimization processing on all the code.
+
+### Execution order
+
+`AthenaPipeline::Compile(codes, registry)` treats each element of `codes` as
+an independent pipeline. The engine groups pipelines before execution, and
+**does not guarantee execution in the order of the input vector**. Do not
+assume that `codes[0]` runs before `codes[1]`, even if that order happens to
+hold for a particular input or build.
+
+This applies to ordering between pipeline code strings, not to the DSL
+statement order and control-flow semantics within a single pipeline.
+Pipelines must not depend on other pipelines' side effects in the same
+`Execute` call. In particular, do not rely on one pipeline reading data
+written by another, or on a particular final writer when multiple pipelines
+store to the same output location. Use independent output locations. For
+order-dependent calculations, put them in one pipeline and express data
+dependencies through variables, or execute dependent stages in separate
+calls in the required order.
 
 The `Execute` overloads that accept an `ExecContext&` parameter allow you to reuse a pre-allocated ExecContext, avoiding repeated memory allocation overhead. This is useful for high-performance scenarios where the execution engine is called frequently.
 
