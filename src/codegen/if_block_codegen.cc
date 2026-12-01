@@ -6,7 +6,6 @@
  */
 #include <unordered_set>
 #include "codegen.h"
-#include "type.h"
 
 namespace jitfusion {
 
@@ -61,10 +60,6 @@ Status CodeGen::Visit(IfBlockNode &if_block_node) {
     llvm::BasicBlock *cond_block = llvm::BasicBlock::Create(ctx_.context, "ifblock.cond", cur_function);
     ctx_.builder.SetInsertPoint(cond_block);
 
-    if (last_cond_block == nullptr) {
-      last_cond_block = cond_block;
-    }
-
     llvm::Value *cond_value{};
     JF_RETURN_NOT_OK(GetValue(args[cond_idx].get(), &cond_value));
     if (cond_value->getType()->isIntegerTy()) {
@@ -73,6 +68,11 @@ Status CodeGen::Visit(IfBlockNode &if_block_node) {
       cond_value = ctx_.builder.CreateFCmpONE(cond_value, llvm::ConstantFP::get(cond_value->getType(), 0.0), "to_bool");
     } else {
       return Status::RuntimeError("[internal] unsupported type for if block condition (should be caught by validator)");
+    }
+
+    // Compound conditions may move the insertion point to a new block.
+    if (last_cond_block == nullptr) {
+      last_cond_block = ctx_.builder.GetInsertBlock();
     }
 
     llvm::BasicBlock *body_block = llvm::BasicBlock::Create(ctx_.context, "ifblock.body", cur_function);
