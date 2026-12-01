@@ -4,11 +4,12 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-11 16:56:43
  */
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
-#include <numeric>
-#include <variant>
+#include <string>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -483,3 +484,76 @@ TEST(FunctionTest, ListMaxTest3) {
   std::vector<float> expect = {2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
   EXPECT_EQ(std::get<std::vector<float>>(result), expect);
 }
+
+namespace {
+
+template <typename T>
+void CheckListMinMaxResult(const std::vector<T>& actual, size_t expected_len, T expected) {
+  ASSERT_EQ(actual.size(), expected_len);
+  for (size_t i = 0; i < actual.size(); ++i) {
+    SCOPED_TRACE(i);
+    if (std::isnan(expected)) {
+      EXPECT_TRUE(std::isnan(actual[i]));
+      continue;
+    }
+    EXPECT_EQ(actual[i], expected);
+    if (expected == T(0)) {
+      EXPECT_EQ(std::signbit(actual[i]), std::signbit(expected));
+    }
+  }
+}
+
+template <typename T>
+void CheckListMinMaxCase(const std::unique_ptr<FunctionRegistry>& func_registry, const char* func_name, size_t len,
+                         T lhs, T rhs) {
+  SCOPED_TRACE(::testing::Message() << "lhs=" << lhs << ", signbit=" << std::signbit(lhs));
+  SCOPED_TRACE(::testing::Message() << "rhs=" << rhs << ", signbit=" << std::signbit(rhs));
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<T>(len, lhs)));
+  args.emplace_back(std::make_unique<ConstantValueNode>(rhs));
+  auto node = std::unique_ptr<ExecNode>(new FunctionNode(func_name, std::move(args)));
+  ExecEngine engine;
+  auto st = engine.Compile(node, func_registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+
+  const bool is_min = std::string(func_name) == "ListMin";
+  const T expected = is_min ? std::min(lhs, rhs) : std::max(lhs, rhs);
+  CheckListMinMaxResult(std::get<std::vector<T>>(result), len, expected);
+}
+
+template <typename T>
+void CheckListMinMaxValuePairs(const std::unique_ptr<FunctionRegistry>& func_registry, const char* func_name,
+                               size_t len, const std::vector<T>& values) {
+  for (T lhs : values) {
+    for (T rhs : values) {
+      ASSERT_NO_FATAL_FAILURE(CheckListMinMaxCase(func_registry, func_name, len, lhs, rhs));
+    }
+  }
+}
+
+template <typename T>
+void CheckListMinMaxSpecialValues() {
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const T inf = std::numeric_limits<T>::infinity();
+  const std::vector<T> values = {nan, -inf, T(-2), T(-0.0), T(0), T(2), inf};
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+
+  for (const char* func_name : {"ListMin", "ListMax"}) {
+    SCOPED_TRACE(func_name);
+    // 65 elements exercise both SIMD batches and a scalar tail on common architectures.
+    for (size_t len : {static_cast<size_t>(1), static_cast<size_t>(65)}) {
+      SCOPED_TRACE(len);
+      ASSERT_NO_FATAL_FAILURE(CheckListMinMaxValuePairs(func_registry, func_name, len, values));
+    }
+  }
+}
+
+}  // namespace
+
+TEST(FunctionTest, ListMinMaxF32SpecialValues) { CheckListMinMaxSpecialValues<float>(); }
+
+TEST(FunctionTest, ListMinMaxF64SpecialValues) { CheckListMinMaxSpecialValues<double>(); }

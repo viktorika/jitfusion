@@ -6,6 +6,7 @@
  */
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
@@ -592,8 +593,14 @@ ListType ListMin(ListType a, typename ListType::CElementType b, void *exec_conte
   auto b_vec = batch_type(b);
   for (std::size_t i = 0; i < vec_size; i += kBatchSize) {
     auto a_vec = batch_type::load_unaligned(a.data + i);
-    auto log_vec = xs::min(a_vec, b_vec);
-    log_vec.store_unaligned(result.data + i);
+    batch_type min_vec;
+    if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
+      // Match std::min's operand order for NaN and signed zero.
+      min_vec = xs::select(b_vec < a_vec, b_vec, a_vec);
+    } else {
+      min_vec = xs::min(a_vec, b_vec);
+    }
+    min_vec.store_unaligned(result.data + i);
   }
   for (std::size_t i = vec_size; i < a.len; ++i) {
     result.data[i] = std::min(a.data[i], b);
@@ -620,8 +627,14 @@ ListType ListMax(ListType a, typename ListType::CElementType b, void *exec_conte
   auto b_vec = batch_type(b);
   for (std::size_t i = 0; i < vec_size; i += kBatchSize) {
     auto a_vec = batch_type::load_unaligned(a.data + i);
-    auto log_vec = xs::max(a_vec, b_vec);
-    log_vec.store_unaligned(result.data + i);
+    batch_type max_vec;
+    if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
+      // Match std::max's operand order for NaN and signed zero.
+      max_vec = xs::select(a_vec < b_vec, b_vec, a_vec);
+    } else {
+      max_vec = xs::max(a_vec, b_vec);
+    }
+    max_vec.store_unaligned(result.data + i);
   }
   for (std::size_t i = vec_size; i < a.len; ++i) {
     result.data[i] = std::max(a.data[i], b);
