@@ -4,7 +4,10 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
+#include <array>
 #include <cmath>
+#include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -105,6 +108,61 @@ TEST(WhenTest, IfWithoutElse) {
     std::vector<float> output = {0};
     ASSERT_TRUE(athena.Execute(value.data(), output.data()).ok());
     EXPECT_NEAR(output[0], 99, 1e-5);
+  }
+}
+
+TEST(WhenTest, CompoundConditionsWithoutElseModifyOuterVars) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  ASSERT_TRUE(
+      func_registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32),
+                                  reinterpret_cast<void*>(LoadF32))
+          .ok());
+  ASSERT_TRUE(func_registry
+                  ->RegisterStoreCFunc(
+                      FunctionSignature("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid),
+                      reinterpret_cast<void*>(StoreF32), 1)
+                  .ok());
+
+  struct TestCase {
+    std::string branches;
+    std::vector<std::array<float, 4>> paths;
+  };
+  const std::vector<TestCase> cases = {
+      {"when a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+      {"when a > 0 or b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, -1, 7, 11}, {-1, 1, 7, 11}, {-1, -1, 99, 100}}},
+      {"when if(a > 0, b > 0, false) { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+      {"when a > 100 { r1 = 3f32; } elif a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }",
+       {{101, -1, 3, 100}, {1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+      {"when (a > 0 and b > 0) or if(a < -10, true, false) { r1 = 7f32; r2 = 11f32; }",
+       {{1, 1, 7, 11}, {-11, -1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+  };
+
+  for (const auto& test_case : cases) {
+    SCOPED_TRACE(test_case.branches);
+    AthenaPipeline athena;
+    const std::string code = R"(
+    a = load(entry_arg, 0);
+    b = load(entry_arg, 1);
+    r1 = 99f32;
+    r2 = 100f32;
+    )" + test_case.branches + R"(
+    store(output, 0, r1);
+    store(output, 1, r2);
+    )";
+    auto status = athena.Compile({code}, func_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+
+    for (const auto& path : test_case.paths) {
+      SCOPED_TRACE(::testing::Message() << "a=" << path[0] << ", b=" << path[1]);
+      std::array<float, 2> input = {path[0], path[1]};
+      std::array<float, 2> output = {0, 0};
+      status = athena.Execute(input.data(), output.data());
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      EXPECT_FLOAT_EQ(output[0], path[2]);
+      EXPECT_FLOAT_EQ(output[1], path[3]);
+    }
   }
 }
 
