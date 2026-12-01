@@ -449,6 +449,8 @@ Calculate the average of all the numbers. Returns 0.0 for empty lists.
 ## Median
 Calculate the median of all the numbers. For even-length lists, returns the average of the two middle values. Uses nth_element internally, average O(n) time complexity.
 
+For floating-point lists, returns NaN if any input element is NaN; NaNs are not ignored. An empty list returns 0.0.
+
     f64 Median(u8list)
     f64 Median(i8list)
     f64 Median(u16list)
@@ -461,7 +463,9 @@ Calculate the median of all the numbers. For even-length lists, returns the aver
     f64 Median(f64list)
 
 ## SortedMedian
-Calculate the median of a pre-sorted list. For even-length lists, returns the average of the two middle values. O(1) time complexity. The input list must be sorted in ascending order.
+Calculate the median of a pre-sorted list. For even-length lists, returns the average of the two middle values. O(1) time complexity. The input list must be sorted in ascending order, with all NaNs at the end, as produced by SortAsc.
+
+For floating-point lists satisfying this input requirement, returns NaN if any input element is NaN. Only the last element needs to be checked, preserving O(1) complexity; the function does not validate that the entire list is sorted. An empty list returns 0.0.
 
     f64 SortedMedian(u8list)
     f64 SortedMedian(i8list)
@@ -597,6 +601,8 @@ Remove duplicate elements from the list while preserving the original order. Ret
 ## SortAsc
 Return the sorted list in ascending order.
 
+For floating-point lists, non-NaN values are sorted in ascending order and all NaNs are placed at the end. No elements are removed. The sort is not stable, so the relative order of NaNs and other equivalent values (including +0 and -0) is not guaranteed.
+
     u8list  SortAsc(u8list unsorted)
     u16list SortAsc(u16list unsorted)
     u32list SortAsc(u32list unsorted)
@@ -610,6 +616,8 @@ Return the sorted list in ascending order.
 
 ## SortDesc
 Return the sorted list in descending order.
+
+For floating-point lists, non-NaN values are sorted in descending order and all NaNs are placed at the end, just as in SortAsc. No elements are removed. The sort is not stable, so the relative order of NaNs and other equivalent values (including +0 and -0) is not guaranteed.
 
     u8list  SortDesc(u8list unsorted)
     u16list SortDesc(u16list unsorted)

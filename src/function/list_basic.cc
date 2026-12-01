@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include "exec_engine.h"
 #include "function_init.h"
@@ -64,26 +65,44 @@ llvm::Value *CallBuiltinLenFunction(const FunctionSignature & /*sign*/,
 }
 
 template <typename ListType>
+inline typename ListType::CElementType *PartitionNaNsLast(ListType list) {
+  auto *end = list.data + list.len;
+  if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
+    // Keep NaNs out of std::sort's strict-weak-order comparisons.
+    return std::partition(list.data, end, [](auto value) { return !std::isnan(value); });
+  }
+  return end;
+}
+
+template <typename ListType>
 inline ListType SortAsc(ListType a, void *exec_context) {
+  if (a.len == 0) {
+    return {nullptr, 0};
+  }
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
   ListType result;
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
   memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
-  std::sort(result.data, result.data + result.len);
+  auto *numeric_end = PartitionNaNsLast(result);
+  std::sort(result.data, numeric_end);
   return result;
 }
 
 template <typename ListType>
 inline ListType SortDesc(ListType a, void *exec_context) {
+  if (a.len == 0) {
+    return {nullptr, 0};
+  }
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
   ListType result;
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
   memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
-  std::sort(result.data, result.data + result.len, std::greater<typename ListType::CElementType>());
+  auto *numeric_end = PartitionNaNsLast(result);
+  std::sort(result.data, numeric_end, std::greater<typename ListType::CElementType>());
   return result;
 }
 

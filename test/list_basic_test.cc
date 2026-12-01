@@ -4,11 +4,13 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-04-16 11:22:31
  */
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <memory>
-#include <numeric>
-#include <variant>
+#include <string>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -130,6 +132,70 @@ TEST(FunctionTest, SortAscTest3) {
   std::sort(expect.begin(), expect.end());
   EXPECT_EQ(std::get<std::vector<double>>(result), expect);
 }
+
+namespace {
+
+template <typename T>
+void CheckSortNaNCase(const std::unique_ptr<FunctionRegistry>& registry, const char* func_name,
+                      const std::vector<T>& data) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(data));
+  auto node = std::unique_ptr<ExecNode>(new FunctionNode(func_name, std::move(args)));
+  ExecEngine engine;
+  auto st = engine.Compile(node, registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+
+  std::vector<T> expected;
+  std::copy_if(data.begin(), data.end(), std::back_inserter(expected), [](T value) { return !std::isnan(value); });
+  if (std::string(func_name) == "SortAsc") {
+    std::sort(expected.begin(), expected.end());
+  } else {
+    std::sort(expected.begin(), expected.end(), std::greater<T>());
+  }
+  const auto& actual = std::get<std::vector<T>>(result);
+  ASSERT_EQ(actual.size(), data.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(actual[i], expected[i]) << "index=" << i;
+  }
+  for (size_t i = expected.size(); i < actual.size(); ++i) {
+    EXPECT_TRUE(std::isnan(actual[i])) << "index=" << i;
+  }
+}
+
+template <typename T>
+void CheckSortNaNsLast() {
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const T inf = std::numeric_limits<T>::infinity();
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  std::vector<std::vector<T>> cases = {{},
+                                       {nan},
+                                       {nan, nan, nan},
+                                       {T(1), nan, T(2), T(3), T(4)},
+                                       {nan, inf, T(2), T(-0.0), nan, T(0), -inf, T(-2), nan},
+                                       {T(2), T(-1), T(2), T(0)}};
+  std::vector<T> mixed(257);
+  for (size_t i = 0; i < mixed.size(); ++i) {
+    mixed[i] = i % 13 == 0 ? nan : static_cast<T>(static_cast<int>(i % 17) - 8);
+  }
+  cases.emplace_back(std::move(mixed));
+  for (const char* func_name : {"SortAsc", "SortDesc"}) {
+    SCOPED_TRACE(func_name);
+    for (size_t i = 0; i < cases.size(); ++i) {
+      SCOPED_TRACE(i);
+      ASSERT_NO_FATAL_FAILURE(CheckSortNaNCase(registry, func_name, cases[i]));
+    }
+  }
+}
+
+}  // namespace
+
+TEST(FunctionTest, SortF32NaNsLast) { CheckSortNaNsLast<float>(); }
+
+TEST(FunctionTest, SortF64NaNsLast) { CheckSortNaNsLast<double>(); }
 
 TEST(FunctionTest, TruncateTest1) {
   std::vector<double> data = {-1231.12321, 3241321.111, -234233.444, 212312312.12312, 4324.12312};
