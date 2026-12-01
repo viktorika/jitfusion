@@ -103,6 +103,12 @@ class AthenaExpression {
 // For the simpler "one expression, one return value" form, use
 // AthenaExpression above.
 //
+// Execution-order contract:
+// - Pipeline code strings are independent; grouping does not guarantee
+//   execution in the order of the vector passed to Compile().
+// - Do not rely on cross-pipeline side effects or write ordering.
+// - Within one pipeline, DSL statement and control-flow semantics apply.
+//
 // Thread-safety contract (mirrors BatchExecEngine):
 // - Compile() is NOT thread-safe.
 // - After a successful Compile(), the Execute() overloads are safe to
@@ -126,8 +132,8 @@ class AthenaPipeline {
   // underlying BatchExecEngine.
   Status Compile(const std::vector<std::string>& code, const std::unique_ptr<FunctionRegistry>& func_registry);
 
-  // Run every compiled entry in order, forwarding `result` to each entry's
-  // user store functions.
+  // Run every compiled group, forwarding `result` to its user store
+  // functions. Group order does not guarantee input code order.
   Status Execute(void* entry_arguments, void* result) { return engine_.ExecuteAll(entry_arguments, result); }
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, void* result) {
     return engine_.ExecuteAll(exec_ctx, entry_arguments, result);
