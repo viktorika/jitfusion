@@ -3541,7 +3541,7 @@ switch (yykind)
 
 
 // "%code provides" blocks.
-#line 48 "parser.yy"
+#line 52 "parser.yy"
 
 // Give Flex the prototype of yylex we want ...
 #define YY_DECL athena::Parser::symbol_type athena_yylex(yyscan_t yyscanner, athena::ProgramAstBuilder &builder)

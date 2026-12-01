@@ -189,9 +189,6 @@ jitfusion::Status athena::ProgramAstBuilder::Scan(const std::string &code) {
   int res = parser();
   yy_delete_buffer(buffer, scanner);
   yylex_destroy(scanner);
-  if (!custom_error_message_.empty()) {
-    return jitfusion::Status::ParseError(custom_error_message_);
-  }
   if (res != 0) {
     return jitfusion::Status::ParseError(parser_error_message_);
   }

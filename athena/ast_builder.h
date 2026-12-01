@@ -42,8 +42,7 @@ class ProgramAstBuilder {
   Status BuildExpression(const std::string& code, std::unique_ptr<ExecNode>* result);
   Status BuildPipeline(const std::string& code, std::unique_ptr<ExecNode>* result);
 
-  std::unique_ptr<ExecNode> MakeRefNode(const std::string& var_name, int begin_line, int begin_col, int end_line,
-                                        int end_col);
+  std::unique_ptr<ExecNode> MakeRefNode(const std::string& var_name);
 
   void AddStatement(Statement statement);
 
@@ -64,7 +63,6 @@ class ProgramAstBuilder {
   std::vector<Statement> statements_;
   std::unordered_map<std::string, uint32_t> var2index_;
   std::string parser_error_message_;
-  std::string custom_error_message_;
   std::string_view source_code_;
   location location_;
   BuildMode build_mode_{BuildMode::kExpression};

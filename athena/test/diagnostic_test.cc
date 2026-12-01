@@ -74,6 +74,32 @@ TEST(DiagnosticTest, UndefinedVariableProducesSourceContext) {
   EXPECT_NE(msg.find("r = a + 1;"), std::string::npos) << msg;
 }
 
+TEST(DiagnosticTest, UndefinedVariableOnLaterLineProducesSourceContext) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\nb = missing;\nb;";
+  auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("variable 'missing' is not defined"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 5"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("b = missing;"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("^^^^^^^"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, SyntaxErrorProducesSourceContext) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\nb = );";
+  auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("syntax error, unexpected"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 5"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("b = );"), std::string::npos) << msg;
+  EXPECT_NE(msg.find('^'), std::string::npos) << msg;
+}
+
 TEST(DiagnosticTest, IfBranchTypeMismatchProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
