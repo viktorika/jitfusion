@@ -241,9 +241,9 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
     return Status::RuntimeError("[internal] BuildAndLink: nodes.size() != symbol_names.size() (compiler bug)");
   }
 
-  // Validation runs up front on caller-supplied nodes.
-  Validator validator(func_registry);
+  // Validate each root in its own scope, matching its codegen context.
   for (auto* node : nodes) {
+    Validator validator(func_registry);
     JF_RETURN_NOT_OK(validator.Validate(node));
   }
 
