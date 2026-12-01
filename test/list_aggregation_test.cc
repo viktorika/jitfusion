@@ -6,9 +6,9 @@
  */
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numeric>
-#include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -418,3 +418,72 @@ TEST(FunctionTest, SortedMedianTest3) {
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   EXPECT_DOUBLE_EQ(std::get<double>(result), 42.0);
 }
+
+namespace {
+
+template <typename T>
+void CheckMedianCase(const std::unique_ptr<FunctionRegistry>& registry, const char* func_name,
+                     const std::vector<T>& data, double expected) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(data));
+  auto node = std::unique_ptr<ExecNode>(new FunctionNode(func_name, std::move(args)));
+  ExecEngine engine;
+  auto st = engine.Compile(node, registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  const double actual = std::get<double>(result);
+  if (std::isnan(expected)) {
+    EXPECT_TRUE(std::isnan(actual));
+  } else {
+    EXPECT_DOUBLE_EQ(actual, expected);
+  }
+}
+
+template <typename T>
+void CheckMedianNaNAtEachPosition(const std::unique_ptr<FunctionRegistry>& registry, const std::vector<T>& data) {
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  for (size_t i = 0; i < data.size(); ++i) {
+    SCOPED_TRACE(::testing::Message() << "len=" << data.size() << ", NaN index=" << i);
+    auto with_nan = data;
+    with_nan[i] = nan;
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, "Median", with_nan, nan));
+  }
+}
+
+template <typename T>
+void CheckMedianNaNBoundaryCases(const std::unique_ptr<FunctionRegistry>& registry, const char* func_name) {
+  SCOPED_TRACE(func_name);
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, func_name, std::vector<T>{}, 0.0));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, func_name, std::vector<T>{nan}, nan));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, func_name, std::vector<T>{nan, nan, nan}, nan));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, func_name, std::vector<T>{T(1), T(2), T(3), nan}, nan));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, func_name, std::vector<T>{T(1), T(2), T(3), T(4), nan}, nan));
+}
+
+template <typename T>
+void CheckMedianFiniteResults(const std::unique_ptr<FunctionRegistry>& registry) {
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, "Median", std::vector<T>{T(3), T(1), T(2)}, 2.0));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, "Median", std::vector<T>{T(4), T(1), T(3), T(2)}, 2.5));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, "SortedMedian", std::vector<T>{T(1), T(2), T(3)}, 2.0));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, "SortedMedian", std::vector<T>{T(1), T(2), T(3), T(4)}, 2.5));
+}
+
+template <typename T>
+void CheckMedianNaNPropagation() {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckMedianNaNAtEachPosition(registry, std::vector<T>{T(5), T(1), T(4), T(2), T(3)}));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianNaNAtEachPosition(registry, std::vector<T>{T(4), T(1), T(3), T(2)}));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianNaNBoundaryCases<T>(registry, "Median"));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianNaNBoundaryCases<T>(registry, "SortedMedian"));
+  ASSERT_NO_FATAL_FAILURE(CheckMedianFiniteResults<T>(registry));
+}
+
+}  // namespace
+
+TEST(FunctionTest, MedianF32NaNPropagation) { CheckMedianNaNPropagation<float>(); }
+
+TEST(FunctionTest, MedianF64NaNPropagation) { CheckMedianNaNPropagation<double>(); }

@@ -5,7 +5,10 @@
  * @Last Modified time: 2026-02-09 15:05:28
  */
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
+#include <type_traits>
 #include <unordered_set>
 #include <vector>
 #ifdef _MSC_VER
@@ -223,6 +226,11 @@ inline double Median(ListType a) {
   if (a.len == 0) {
     return 0.0;
   }
+  if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
+    if (std::any_of(a.data, a.data + a.len, [](auto value) { return std::isnan(value); })) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+  }
   std::vector<typename ListType::CElementType> tmp(a.data, a.data + a.len);
   auto mid = a.len / 2;
   std::nth_element(tmp.begin(), tmp.begin() + mid, tmp.end());
@@ -237,6 +245,12 @@ template <typename ListType>
 inline double SortedMedian(ListType a) {
   if (a.len == 0) {
     return 0.0;
+  }
+  if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
+    // Ascending inputs place every NaN at the end, so this check stays O(1).
+    if (std::isnan(a.data[a.len - 1])) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
   }
   auto mid = a.len / 2;
   if (a.len % 2 == 1) {
