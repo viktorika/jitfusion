@@ -160,7 +160,23 @@ bool TypeHelper::IsIntegerType(ValueType type) {
   return false;
 }
 
+ValueType TypeHelper::GetIntegerPromotedType(ValueType type) {
+  switch (type) {
+    case ValueType::kI8:
+    case ValueType::kU8:
+    case ValueType::kI16:
+    case ValueType::kU16:
+      return ValueType::kI32;
+    default:
+      return type;
+  }
+}
+
 ValueType TypeHelper::GetPromotedType(ValueType lhs, ValueType rhs) {
+  if (IsIntegerType(lhs) && IsIntegerType(rhs)) {
+    lhs = GetIntegerPromotedType(lhs);
+    rhs = GetIntegerPromotedType(rhs);
+  }
   static constexpr auto kWeightTable = []() {
     std::array<int8_t, 256> table{};
     for (auto& v : table) {

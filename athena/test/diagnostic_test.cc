@@ -100,6 +100,79 @@ TEST(DiagnosticTest, SyntaxErrorProducesSourceContext) {
   EXPECT_NE(msg.find('^'), std::string::npos) << msg;
 }
 
+TEST(DiagnosticTest, InvalidCharacterProducesSourceContextWithoutEcho) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\n1 + 2 @;";
+  auto st = jitfusion::Status::OK();
+  ::testing::internal::CaptureStdout();
+  EXPECT_NO_THROW(st = athena.Compile(code, reg));
+  const std::string output = ::testing::internal::GetCapturedStdout();
+  EXPECT_TRUE(output.empty()) << output;
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("invalid character '@'"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 7"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("1 + 2 @;"), std::string::npos) << msg;
+  EXPECT_NE(msg.find('^'), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, LeadingUnderscoreIsRejectedInsteadOfDiscarded) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  auto st = athena.Compile("x = 3;\n_x;", reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("invalid character '_'"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 1"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, EmbeddedNulIsRejectedInsteadOfTruncatingSource) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code("1;\0@;", 5);
+  auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("invalid character (byte 0x00)"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 1, column 3"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, UnderscoresAndSpecialCharactersInAllowedContextsRemainValid) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  auto st = athena.Compile("x_y = \"@ _\"; /* @_ */\nx_y; // @_", reg);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  jitfusion::RetType result;
+  ASSERT_TRUE(athena.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::string>(result), "@ _");
+}
+
+TEST(DiagnosticTest, IntegerLiteralOverflowProducesSourceContext) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\nb = 300u8;";
+  auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("out of range for u8"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 5"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("b = 300u8;"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("^^^^^"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, PipelineReportsLexicalErrors) {
+  AthenaPipeline athena;
+  auto reg = MakeRegistry();
+  auto st = jitfusion::Status::OK();
+  ASSERT_NO_THROW(st = athena.Compile({"a = 1;", "b = 18446744073709551616u64;"}, reg));
+  ASSERT_FALSE(st.ok());
+  EXPECT_NE(st.ToString().find("out of range for u64"), std::string::npos) << st.ToString();
+  st = athena.Compile({"a = 1;", "b = 2 @;"}, reg);
+  ASSERT_FALSE(st.ok());
+  EXPECT_NE(st.ToString().find("invalid character '@'"), std::string::npos) << st.ToString();
+}
+
 TEST(DiagnosticTest, IfBranchTypeMismatchProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
@@ -428,12 +501,12 @@ TEST(DiagnosticTest, SwitchConditionNotNumericProducesSourceContext) {
 TEST(DiagnosticTest, SwitchIncompatibleBranchTypesProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
-  std::string code = R"(r = switch(1, "hi", 2);)";
+  std::string code = "r = switch(1, \"hi\",\n  2);";
   auto st = athena.Compile(code, reg);
   ASSERT_FALSE(st.ok());
   const std::string msg = st.ToString();
-  EXPECT_NE(msg.find("switch branches have incompatible types"), std::string::npos) << msg;
-  EXPECT_NE(msg.find("line 1"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("switch branches have incompatible types: string vs i32"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 3"), std::string::npos) << msg;
 }
 
 namespace {

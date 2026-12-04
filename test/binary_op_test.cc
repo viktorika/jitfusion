@@ -4,8 +4,10 @@
  * @Last Modified by: viktorika
  * @Last Modified time: 2025-01-28 22:40:14
  */
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
@@ -15,6 +17,40 @@
 #include "type.h"
 
 using namespace jitfusion;
+
+TEST(BinaryOPTest, NumericAdditionTypesMatchCpp) {
+  const std::array<ConstantValueType, 10> values = {
+      int8_t{-7},      int16_t{-7},           int32_t{-7},  int64_t{-7}, uint8_t{255},
+      uint16_t{65535}, uint32_t{4294967295U}, uint64_t{17}, 7.25F,       7.25};
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const auto& lhs : values) {
+    for (const auto& rhs : values) {
+      SCOPED_TRACE("variant types " + std::to_string(lhs.index()) + ", " + std::to_string(rhs.index()));
+      const RetType expected = std::visit(
+          [](const auto& left, const auto& right) -> RetType {
+            using Left = std::remove_reference_t<decltype(left)>;
+            using Right = std::remove_reference_t<decltype(right)>;
+            if constexpr (std::is_arithmetic_v<Left> && std::is_arithmetic_v<Right>) {
+              return left + right;
+            } else {
+              ADD_FAILURE() << "Expected numeric operands";
+              return {};
+            }
+          },
+          lhs, rhs);
+      std::unique_ptr<ExecNode> node = std::make_unique<BinaryOPNode>(
+          BinaryOPType::kAdd, std::make_unique<ConstantValueNode>(lhs), std::make_unique<ConstantValueNode>(rhs));
+      ExecEngine engine;
+      auto st = engine.Compile(node, registry);
+      ASSERT_TRUE(st.ok()) << st.ToString();
+      RetType result;
+      st = engine.Execute(nullptr, &result);
+      ASSERT_TRUE(st.ok()) << st.ToString();
+      EXPECT_EQ(result, expected);
+    }
+  }
+}
 
 TEST(BinaryOPTest, AddTest) {
   uint8_t l = 100;
@@ -29,7 +65,7 @@ TEST(BinaryOPTest, AddTest) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint16_t>(result), l + r);
+  EXPECT_EQ(std::get<decltype(l + r)>(result), l + r);
 }
 
 TEST(BinaryOPTest, SubTest) {
@@ -396,7 +432,7 @@ TEST(BinaryOPTest, BitwiseShiftLeftRhsDoesNotPromoteTest) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint8_t>(result), static_cast<uint8_t>(0x08));
+  EXPECT_EQ(std::get<decltype(l << r)>(result), l << r);
 }
 
 TEST(BinaryOPTest, StringConcatTest) {

@@ -177,7 +177,7 @@ TEST(LogicalOpTest, LogicalResultInArithmetic) {
   RetType ret;
   std::vector<int32_t> value = {5, 3};
   ASSERT_TRUE(athena.Execute(value.data(), &ret).ok());
-  EXPECT_EQ(std::get<uint8_t>(ret), 1);
+  EXPECT_EQ(std::get<int32_t>(ret), 1);
 }
 
 TEST(LogicalOpTest, LogicalInIfCondition) {

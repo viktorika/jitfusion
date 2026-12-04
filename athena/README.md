@@ -58,6 +58,35 @@ Note: Variables modified inside `when` branches must maintain the same type as t
   r = a;
   ```
 
+### Integer Types
+
+An integer literal without a suffix uses `i32` if its value fits, otherwise
+`i64`. Values above `INT64_MAX` are rejected. The literal's type is determined
+before unary minus is applied, so `-2147483648` has type `i64`.
+
+The DSL's fixed-width suffixes (`i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`,
+`u64`) specify the literal's exact type. Its positive value must fit that type,
+even when preceded by `-`: `-128i8` and `-2147483648i32` are rejected. A signed
+minimum can instead be expressed using `CastI8(-128)`, `CastI32(-2147483648)`,
+or `-9223372036854775807i64 - 1i64`.
+
+Scalar arithmetic follows C++ integer promotion with a 32-bit `int`: `i8`,
+`u8`, `i16`, and `u16` promote to `i32` under unary `+`, `-`, `~` and integer
+binary arithmetic and bitwise operations. Mixed numeric operands use the
+usual arithmetic conversions. Shift results use the promoted left operand's
+type, independently of the right operand's type. For example, `255u8 + 1u8`
+and `255u8 << 1i64` both return `i32`, while `-1i32 + 1u32` returns `u32`.
+
+`if()` and `switch()` preserve identical branch types; differing numeric
+branch types use the common arithmetic type. Logical and comparison results
+remain `u8` in the DSL rather than C++ `bool`.
+
+All supported integer literals remain decimal, including those with leading
+zeros; C++ octal/hexadecimal syntax and standard suffixes are not introduced.
+List literals still require every element to have the same literal type,
+without automatic common-type conversion. Use `[1i64, 3000000000]` rather
+than `[1, 3000000000]`.
+
 ## Execute Funtion
 
 `AthenaExpression` — expression mode:

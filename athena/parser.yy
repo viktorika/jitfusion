@@ -12,6 +12,7 @@
 
 %code requires {
   #pragma once
+  #include <cstdint>
   #include <string>
   #include <string_view>
   #include <utility>
@@ -197,7 +198,7 @@ statement:
 | expr ";" { $$ = Statement(std::move($1)); }
 | when_block { $$ = Statement(std::move($1)); }
 
-expr: term { $$ = std::move($1);}
+expr: term { $$ = std::move($1); }
 ;
 
 term:
@@ -252,7 +253,7 @@ list:
 i8_list:
   I8 { $$ = std::vector<int8_t>{$1}; }
 | i8_list "," I8 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -260,7 +261,7 @@ i8_list:
 i16_list:
   I16 { $$ = std::vector<int16_t>{$1}; }
 | i16_list "," I16 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -268,7 +269,7 @@ i16_list:
 i32_list:
   I32 { $$ = std::vector<int32_t>{$1}; }
 | i32_list "," I32 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -276,7 +277,7 @@ i32_list:
 i64_list:
   I64 { $$ = std::vector<int64_t>{$1}; }
 | i64_list "," I64 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -284,7 +285,7 @@ i64_list:
 u8_list:
   U8 { $$ = std::vector<uint8_t>{$1}; }
 | u8_list "," U8 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -292,7 +293,7 @@ u8_list:
 u16_list:
   U16 { $$ = std::vector<uint16_t>{$1}; }
 | u16_list "," U16 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -300,7 +301,7 @@ u16_list:
 u32_list:
   U32 { $$ = std::vector<uint32_t>{$1}; }
 | u32_list "," U32 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;
@@ -308,7 +309,7 @@ u32_list:
 u64_list:
   U64 { $$ = std::vector<uint64_t>{$1}; }
 | u64_list "," U64 {
-  $1.emplace_back(std::move($3));
+  $1.emplace_back($3);
   $$ = std::move($1);
 }
 ;

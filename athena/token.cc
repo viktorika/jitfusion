@@ -550,8 +550,8 @@ static void yynoreturn yy_fatal_error ( const char* msg , yyscan_t yyscanner );
 	yyg->yy_hold_char = *yy_cp; \
 	*yy_cp = '\0'; \
 	yyg->yy_c_buf_p = yy_cp;
-#define YY_NUM_RULES 63
-#define YY_END_OF_BUFFER 64
+#define YY_NUM_RULES 64
+#define YY_END_OF_BUFFER 65
 /* This struct is not used in this scanner,
    but its presence is necessary. */
 struct yy_trans_info
@@ -561,7 +561,7 @@ struct yy_trans_info
 	};
 static const flex_int16_t yy_accept[146] =
     {   0,
-        0,    0,   64,   63,    1,    2,   15,   63,   26,   29,
+        0,    0,   65,   63,    1,    2,   15,   63,   26,   29,
        63,   24,   25,   22,   21,   38,   20,   63,   23,   47,
        13,   34,   32,   36,   46,   39,   40,   28,   46,   46,
        46,   46,   46,   46,   46,   46,   46,   46,   11,   27,
@@ -740,15 +740,73 @@ static const flex_int16_t yy_chk[277] =
 #define YY_RESTORE_YY_MORE_OFFSET
 #line 1 "token.ll"
 #line 2 "token.ll"
+#include <charconv>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include "parser.hh"
 #include <cerrno>
-#include <climits>
 #include <cstdlib>
 #include <cstring>
-#line 750 "token.cc"
-#line 15 "token.ll"
+
+namespace {
+
+template <typename T>
+T ParseIntegerLiteral(const char* text, size_t length, size_t suffix_length, const char* type,
+                      const athena::location& loc) {
+  const std::string_view literal(text, length);
+  const auto digits = literal.substr(0, length - suffix_length);
+  T value = 0;
+  const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+  if (result.ec != std::errc{} || result.ptr != digits.data() + digits.size()) {
+    throw athena::Parser::syntax_error(loc, "integer literal '" + std::string(literal) + "' is out of range for " + type);
+  }
+
+  return value;
+}
+
+athena::Parser::symbol_type MakeDefaultIntegerToken(const char* text, size_t length, const athena::location& loc) {
+  const auto value = ParseIntegerLiteral<int64_t>(text, length, 0, "i64", loc);
+  if (value <= std::numeric_limits<int32_t>::max()) {
+    return athena::Parser::make_I32(static_cast<int32_t>(value), loc);
+  }
+  return athena::Parser::make_I64(value, loc);
+}
+
+template <typename T>
+T ParseFloatingLiteral(const char* text, size_t length, size_t suffix_length, const athena::location& loc) {
+  const std::string literal(text, length);
+  const std::string digits = literal.substr(0, length - suffix_length);
+  const char* type = std::is_same_v<T, float> ? "f32" : "f64";
+  try {
+    size_t parsed = 0;
+    T value;
+    if constexpr (std::is_same_v<T, float>) {
+      value = std::stof(digits, &parsed);
+    } else {
+      value = std::stod(digits, &parsed);
+    }
+    if (parsed != digits.size()) {
+      throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
+    }
+    if (!std::isfinite(value)) {
+      throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
+    }
+    return value;
+  } catch (const std::invalid_argument&) {
+    throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
+  } catch (const std::out_of_range&) {
+    throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
+  }
+}
+
+}  // namespace
+#line 808 "token.cc"
+#line 73 "token.ll"
 #if defined __clang__
 # define CLANG_VERSION (__clang_major__ * 100 + __clang_minor__)
 #endif
@@ -818,13 +876,13 @@ static const flex_int16_t yy_chk[277] =
 #if defined GCC_VERSION && 900 <= GCC_VERSION
 # pragma GCC diagnostic ignored "-Wuseless-cast"
 #endif
-#line 821 "token.cc"
+#line 879 "token.cc"
 #define YY_NO_INPUT 1
-#line 94 "token.ll"
+#line 152 "token.ll"
   // Code run each time a pattern is matched.
   # define YY_USER_ACTION  loc.columns (yyleng);
-#line 826 "token.cc"
-#line 827 "token.cc"
+#line 884 "token.cc"
+#line 885 "token.cc"
 
 #define INITIAL 0
 
@@ -1082,16 +1140,16 @@ YY_DECL
 		}
 
 	{
-#line 97 "token.ll"
+#line 155 "token.ll"
 
 
-#line 100 "token.ll"
+#line 158 "token.ll"
   // A handy shortcut to the location held by the Parser.
   athena::location& loc = builder.GetLocation();
   // Code run each time yylex is called.
   loc.step ();
 
-#line 1094 "token.cc"
+#line 1152 "token.cc"
 
 	while ( /*CONSTCOND*/1 )		/* loops until end-of-file is reached */
 		{
@@ -1146,24 +1204,24 @@ do_action:	/* This label is used only to access EOF actions. */
 
 case 1:
 YY_RULE_SETUP
-#line 105 "token.ll"
+#line 163 "token.ll"
 loc.step ();
 	YY_BREAK
 case 2:
 /* rule 2 can match eol */
 YY_RULE_SETUP
-#line 106 "token.ll"
+#line 164 "token.ll"
 loc.lines (yyleng); loc.step ();
 	YY_BREAK
 case 3:
 YY_RULE_SETUP
-#line 108 "token.ll"
+#line 166 "token.ll"
 loc.step ();
 	YY_BREAK
 case 4:
 /* rule 4 can match eol */
 YY_RULE_SETUP
-#line 109 "token.ll"
+#line 167 "token.ll"
 {
                                 for (int i = 0; i < yyleng; ++i) {
                                   if (yytext[i] == '\n') loc.lines(1);
@@ -1173,306 +1231,319 @@ YY_RULE_SETUP
 	YY_BREAK
 case 5:
 YY_RULE_SETUP
-#line 116 "token.ll"
+#line 174 "token.ll"
 return  athena::Parser::make_LET                         (loc);
 	YY_BREAK
 case 6:
 YY_RULE_SETUP
-#line 117 "token.ll"
+#line 175 "token.ll"
 return  athena::Parser::make_WHEN                        (loc);
 	YY_BREAK
 case 7:
 YY_RULE_SETUP
-#line 118 "token.ll"
+#line 176 "token.ll"
 return  athena::Parser::make_IF                          (loc);
 	YY_BREAK
 case 8:
 YY_RULE_SETUP
-#line 119 "token.ll"
+#line 177 "token.ll"
 return  athena::Parser::make_ELIF                        (loc);
 	YY_BREAK
 case 9:
 YY_RULE_SETUP
-#line 120 "token.ll"
+#line 178 "token.ll"
 return  athena::Parser::make_ELSE                        (loc);
 	YY_BREAK
 case 10:
 YY_RULE_SETUP
-#line 121 "token.ll"
+#line 179 "token.ll"
 return  athena::Parser::make_SWITCH                      (loc);
 	YY_BREAK
 case 11:
 YY_RULE_SETUP
-#line 122 "token.ll"
+#line 180 "token.ll"
 return  athena::Parser::make_LBRACE                      (loc);
 	YY_BREAK
 case 12:
 YY_RULE_SETUP
-#line 123 "token.ll"
+#line 181 "token.ll"
 return  athena::Parser::make_RBRACE                      (loc);
 	YY_BREAK
 case 13:
 YY_RULE_SETUP
-#line 124 "token.ll"
+#line 182 "token.ll"
 return  athena::Parser::make_SEMI                        (loc);
 	YY_BREAK
 case 14:
 YY_RULE_SETUP
-#line 126 "token.ll"
+#line 184 "token.ll"
 return  athena::Parser::make_IN                          (loc);      
 	YY_BREAK
 case 15:
 YY_RULE_SETUP
-#line 127 "token.ll"
+#line 185 "token.ll"
 return  athena::Parser::make_NOT                         (loc);     
 	YY_BREAK
 case 16:
 YY_RULE_SETUP
-#line 128 "token.ll"
+#line 186 "token.ll"
 return  athena::Parser::make_AND                         (loc);     
 	YY_BREAK
 case 17:
 YY_RULE_SETUP
-#line 129 "token.ll"
+#line 187 "token.ll"
 return  athena::Parser::make_OR                          (loc);      
 	YY_BREAK
 case 18:
 YY_RULE_SETUP
-#line 130 "token.ll"
+#line 188 "token.ll"
 return  athena::Parser::make_TRUE                        (loc);      
 	YY_BREAK
 case 19:
 YY_RULE_SETUP
-#line 131 "token.ll"
+#line 189 "token.ll"
 return  athena::Parser::make_FALSE                       (loc);      
 	YY_BREAK
 case 20:
 YY_RULE_SETUP
-#line 132 "token.ll"
+#line 190 "token.ll"
 return  athena::Parser::make_MINUS                       (loc);   
 	YY_BREAK
 case 21:
 YY_RULE_SETUP
-#line 133 "token.ll"
+#line 191 "token.ll"
 return  athena::Parser::make_PLUS                        (loc);    
 	YY_BREAK
 case 22:
 YY_RULE_SETUP
-#line 134 "token.ll"
+#line 192 "token.ll"
 return  athena::Parser::make_STAR                        (loc);    
 	YY_BREAK
 case 23:
 YY_RULE_SETUP
-#line 135 "token.ll"
+#line 193 "token.ll"
 return  athena::Parser::make_SLASH                       (loc);   
 	YY_BREAK
 case 24:
 YY_RULE_SETUP
-#line 136 "token.ll"
+#line 194 "token.ll"
 return  athena::Parser::make_LPAREN                      (loc);  
 	YY_BREAK
 case 25:
 YY_RULE_SETUP
-#line 137 "token.ll"
+#line 195 "token.ll"
 return  athena::Parser::make_RPAREN                      (loc);  
 	YY_BREAK
 case 26:
 YY_RULE_SETUP
-#line 138 "token.ll"
+#line 196 "token.ll"
 return  athena::Parser::make_MODOLO                      (loc);  
 	YY_BREAK
 case 27:
 YY_RULE_SETUP
-#line 139 "token.ll"
+#line 197 "token.ll"
 return  athena::Parser::make_BITWISE_OR                  (loc);
 	YY_BREAK
 case 28:
 YY_RULE_SETUP
-#line 140 "token.ll"
+#line 198 "token.ll"
 return  athena::Parser::make_BITWISE_XOR                 (loc);
 	YY_BREAK
 case 29:
 YY_RULE_SETUP
-#line 141 "token.ll"
+#line 199 "token.ll"
 return  athena::Parser::make_BITWISE_AND                 (loc);
 	YY_BREAK
 case 30:
 YY_RULE_SETUP
-#line 142 "token.ll"
+#line 200 "token.ll"
 return  athena::Parser::make_BITWISE_NOT                 (loc);
 	YY_BREAK
 case 31:
 YY_RULE_SETUP
-#line 143 "token.ll"
+#line 201 "token.ll"
 return  athena::Parser::make_EQUAL                       (loc);
 	YY_BREAK
 case 32:
 YY_RULE_SETUP
-#line 144 "token.ll"
+#line 202 "token.ll"
 return  athena::Parser::make_ASSIGNMENT                  (loc);
 	YY_BREAK
 case 33:
 YY_RULE_SETUP
-#line 145 "token.ll"
+#line 203 "token.ll"
 return  athena::Parser::make_NOT_EQUAL                   (loc);
 	YY_BREAK
 case 34:
 YY_RULE_SETUP
-#line 146 "token.ll"
+#line 204 "token.ll"
 return  athena::Parser::make_LESS_THAN                   (loc);
 	YY_BREAK
 case 35:
 YY_RULE_SETUP
-#line 147 "token.ll"
+#line 205 "token.ll"
 return  athena::Parser::make_LESS_THAN_OR_EQUAL_TO       (loc);
 	YY_BREAK
 case 36:
 YY_RULE_SETUP
-#line 148 "token.ll"
+#line 206 "token.ll"
 return  athena::Parser::make_GREATER_THAN                (loc);
 	YY_BREAK
 case 37:
 YY_RULE_SETUP
-#line 149 "token.ll"
+#line 207 "token.ll"
 return  athena::Parser::make_GREATER_THAN_OR_EQUAL_TO    (loc);
 	YY_BREAK
 case 38:
 YY_RULE_SETUP
-#line 150 "token.ll"
+#line 208 "token.ll"
 return  athena::Parser::make_COMMA                       (loc);
 	YY_BREAK
 case 39:
 YY_RULE_SETUP
-#line 151 "token.ll"
+#line 209 "token.ll"
 return  athena::Parser::make_LBRACKET                    (loc);
 	YY_BREAK
 case 40:
 YY_RULE_SETUP
-#line 152 "token.ll"
+#line 210 "token.ll"
 return  athena::Parser::make_RBRACKET                    (loc);
 	YY_BREAK
 case 41:
 YY_RULE_SETUP
-#line 153 "token.ll"
+#line 211 "token.ll"
 return  athena::Parser::make_BITWISE_LEFT                (loc);
 	YY_BREAK
 case 42:
 YY_RULE_SETUP
-#line 154 "token.ll"
+#line 212 "token.ll"
 return  athena::Parser::make_BITWISE_RIGHT               (loc);
 	YY_BREAK
 case 43:
 YY_RULE_SETUP
-#line 156 "token.ll"
+#line 214 "token.ll"
 return  athena::Parser::make_ENTRY_ARG   (loc);
 	YY_BREAK
 case 44:
 YY_RULE_SETUP
-#line 157 "token.ll"
+#line 215 "token.ll"
 return  athena::Parser::make_EXEC_CTX    (loc);
 	YY_BREAK
 case 45:
 YY_RULE_SETUP
-#line 158 "token.ll"
+#line 216 "token.ll"
 return  athena::Parser::make_OUTPUT        (loc);
 	YY_BREAK
 case 46:
 YY_RULE_SETUP
-#line 160 "token.ll"
+#line 218 "token.ll"
 return  athena::Parser::make_IDENTIFIER (std::string(yytext), loc);
 	YY_BREAK
 case 47:
 YY_RULE_SETUP
-#line 162 "token.ll"
-return  athena::Parser::make_I32 (std::stoull(yytext), loc);
+#line 220 "token.ll"
+return MakeDefaultIntegerToken(yytext, yyleng, loc);
 	YY_BREAK
 case 48:
 YY_RULE_SETUP
-#line 163 "token.ll"
-return  athena::Parser::make_U8 (std::stoull(yytext), loc);
+#line 221 "token.ll"
+return athena::Parser::make_U8(ParseIntegerLiteral<uint8_t>(yytext, yyleng, 2, "u8", loc), loc);
 	YY_BREAK
 case 49:
 YY_RULE_SETUP
-#line 164 "token.ll"
-return  athena::Parser::make_U16 (std::stoull(yytext), loc);
+#line 222 "token.ll"
+return athena::Parser::make_U16(ParseIntegerLiteral<uint16_t>(yytext, yyleng, 3, "u16", loc), loc);
 	YY_BREAK
 case 50:
 YY_RULE_SETUP
-#line 165 "token.ll"
-return  athena::Parser::make_U32 (std::stoull(yytext), loc);
+#line 223 "token.ll"
+return athena::Parser::make_U32(ParseIntegerLiteral<uint32_t>(yytext, yyleng, 3, "u32", loc), loc);
 	YY_BREAK
 case 51:
 YY_RULE_SETUP
-#line 166 "token.ll"
-return  athena::Parser::make_U64 (std::stoull(yytext), loc);
+#line 224 "token.ll"
+return athena::Parser::make_U64(ParseIntegerLiteral<uint64_t>(yytext, yyleng, 3, "u64", loc), loc);
 	YY_BREAK
 case 52:
 YY_RULE_SETUP
-#line 167 "token.ll"
-return  athena::Parser::make_I8 (std::stoull(yytext), loc);
+#line 225 "token.ll"
+return athena::Parser::make_I8(ParseIntegerLiteral<int8_t>(yytext, yyleng, 2, "i8", loc), loc);
 	YY_BREAK
 case 53:
 YY_RULE_SETUP
-#line 168 "token.ll"
-return  athena::Parser::make_I16 (std::stoull(yytext), loc);
+#line 226 "token.ll"
+return athena::Parser::make_I16(ParseIntegerLiteral<int16_t>(yytext, yyleng, 3, "i16", loc), loc);
 	YY_BREAK
 case 54:
 YY_RULE_SETUP
-#line 169 "token.ll"
-return  athena::Parser::make_I32 (std::stoull(yytext), loc);
+#line 227 "token.ll"
+return athena::Parser::make_I32(ParseIntegerLiteral<int32_t>(yytext, yyleng, 3, "i32", loc), loc);
 	YY_BREAK
 case 55:
 YY_RULE_SETUP
-#line 170 "token.ll"
-return  athena::Parser::make_I64 (std::stoull(yytext), loc);
+#line 228 "token.ll"
+return athena::Parser::make_I64(ParseIntegerLiteral<int64_t>(yytext, yyleng, 3, "i64", loc), loc);
 	YY_BREAK
 case 56:
 YY_RULE_SETUP
-#line 172 "token.ll"
-return  athena::Parser::make_F64 (std::stod(yytext), loc);
+#line 230 "token.ll"
+return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 0, loc), loc);
 	YY_BREAK
 case 57:
 YY_RULE_SETUP
-#line 173 "token.ll"
-return  athena::Parser::make_F32 (std::stof(yytext), loc);
+#line 231 "token.ll"
+return athena::Parser::make_F32(ParseFloatingLiteral<float>(yytext, yyleng, 3, loc), loc);
 	YY_BREAK
 case 58:
 YY_RULE_SETUP
-#line 174 "token.ll"
-return  athena::Parser::make_F64 (std::stod(yytext), loc);
+#line 232 "token.ll"
+return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 3, loc), loc);
 	YY_BREAK
 case 59:
 YY_RULE_SETUP
-#line 175 "token.ll"
-return  athena::Parser::make_F32 (std::stof(yytext), loc);
+#line 233 "token.ll"
+return athena::Parser::make_F32(ParseFloatingLiteral<float>(yytext, yyleng, 3, loc), loc);
 	YY_BREAK
 case 60:
 YY_RULE_SETUP
-#line 176 "token.ll"
-return  athena::Parser::make_F64 (std::stod(yytext), loc);
+#line 234 "token.ll"
+return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 3, loc), loc);
 	YY_BREAK
 case 61:
 /* rule 61 can match eol */
 YY_RULE_SETUP
-#line 179 "token.ll"
+#line 237 "token.ll"
 return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
 	YY_BREAK
 case 62:
 /* rule 62 can match eol */
 YY_RULE_SETUP
-#line 180 "token.ll"
+#line 238 "token.ll"
 return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
-	YY_BREAK
-case YY_STATE_EOF(INITIAL):
-#line 182 "token.ll"
-return  athena::Parser::make_YYEOF (loc);
 	YY_BREAK
 case 63:
 YY_RULE_SETUP
-#line 183 "token.ll"
-ECHO;
+#line 240 "token.ll"
+{
+             const auto byte = static_cast<unsigned char>(yytext[0]);
+             if (byte >= 0x20 && byte <= 0x7e) {
+               throw athena::Parser::syntax_error(loc, "invalid character '" + std::string(yytext, yyleng) + "'");
+             }
+             const char* hex = "0123456789abcdef";
+             const std::string encoded{hex[byte >> 4], hex[byte & 0x0f]};
+             throw athena::Parser::syntax_error(loc, "invalid character (byte 0x" + encoded + ")");
+           }
 	YY_BREAK
-#line 1475 "token.cc"
+case YY_STATE_EOF(INITIAL):
+#line 250 "token.ll"
+return  athena::Parser::make_YYEOF (loc);
+	YY_BREAK
+case 64:
+YY_RULE_SETUP
+#line 251 "token.ll"
+YY_FATAL_ERROR( "flex scanner jammed" );
+	YY_BREAK
+#line 1546 "token.cc"
 
 	case YY_END_OF_BUFFER:
 		{
@@ -2603,13 +2674,13 @@ void yyfree (void * ptr , yyscan_t yyscanner)
 
 #define YYTABLES_NAME "yytables"
 
-#line 183 "token.ll"
+#line 251 "token.ll"
 
 
 jitfusion::Status athena::ProgramAstBuilder::Scan(const std::string &code) {
   yyscan_t scanner;
   yylex_init(&scanner);
-  auto *buffer = yy_scan_string(code.c_str(), scanner);
+  auto *buffer = yy_scan_bytes(code.data(), code.size(), scanner);
   athena::Parser parser(scanner, *this);
   int res = parser();
   yy_delete_buffer(buffer, scanner);

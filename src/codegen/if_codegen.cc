@@ -18,7 +18,8 @@ Status CodeGen::Visit(IfNode &if_node) {
   if (cond_value->getType()->isIntegerTy()) {
     cond_value = ctx_.builder.CreateICmpNE(cond_value, llvm::ConstantInt::get(cond_value->getType(), 0), "to_bool");
   } else if (cond_value->getType()->isFloatingPointTy()) {
-    cond_value = ctx_.builder.CreateFCmpONE(cond_value, llvm::ConstantFP::get(cond_value->getType(), 0.0), "to_bool");
+    // C++ Boolean conversion treats NaN as true.
+    cond_value = ctx_.builder.CreateFCmpUNE(cond_value, llvm::ConstantFP::get(cond_value->getType(), 0.0), "to_bool");
   } else {
     return Status::RuntimeError("[internal] unsupported type for if condition (should be caught by validator)");
   }
