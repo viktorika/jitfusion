@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include "llvm/Support/ConvertUTF.h"
 #include "parser.hh"
 #include <cerrno>
 #include <cstdlib>
@@ -61,6 +62,77 @@ T ParseFloatingLiteral(const char* text, size_t length, size_t suffix_length, co
   } catch (const std::out_of_range&) {
     throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
   }
+}
+
+[[noreturn]] void ThrowStringEscapeError(const athena::location& literal_loc, size_t offset,
+                                        const std::string& message) {
+  auto start = literal_loc.begin;
+  start.columns(static_cast<int>(offset + 1));
+  athena::location escape_loc(start);
+  escape_loc.columns(2);
+  throw athena::Parser::syntax_error(escape_loc, message);
+}
+
+void AppendStringEscape(std::string& value, std::string_view body, size_t& pos, const athena::location& loc) {
+  const size_t offset = pos++;
+  const char escape = body[pos++];
+  constexpr std::string_view kSimpleEscapes = "\\\"'?abfnrtv";
+  constexpr std::string_view kSimpleValues = "\\\"'?\a\b\f\n\r\t\v";
+  const auto simple = kSimpleEscapes.find(escape);
+  if (simple != std::string_view::npos) {
+    value.push_back(kSimpleValues[simple]);
+    return;
+  }
+
+  if (escape == 'u' || escape == 'U') {
+    const size_t width = escape == 'u' ? 4 : 8;
+    const auto digits = body.substr(pos, width);
+    unsigned code_point = 0;
+    const auto end = digits.data() + digits.size();
+    const auto parsed = std::from_chars(digits.data(), end, code_point, 16);
+    char encoded[UNI_MAX_UTF8_BYTES_PER_CODE_POINT];
+    char* encoded_end = encoded;
+    if (digits.size() != width || parsed.ec != std::errc{} || parsed.ptr != end ||
+        !llvm::ConvertCodePointToUTF8(code_point, encoded_end)) {
+      ThrowStringEscapeError(loc, offset, "invalid Unicode escape in string literal");
+    }
+    value.append(encoded, encoded_end);
+    pos += width;
+    return;
+  }
+
+  const bool is_hex = escape == 'x';
+  if (!is_hex && (escape < '0' || escape > '7')) {
+    ThrowStringEscapeError(loc, offset, "unknown escape sequence '\\" + std::string(1, escape) + "'");
+  }
+  if (!is_hex) {
+    --pos;
+  }
+  const auto digits = is_hex ? body.substr(pos) : body.substr(pos, 3);
+  unsigned char byte = 0;
+  const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), byte, is_hex ? 16 : 8);
+  if (parsed.ec == std::errc::invalid_argument) {
+    ThrowStringEscapeError(loc, offset, "hexadecimal escape requires at least one digit");
+  }
+  if (parsed.ec == std::errc::result_out_of_range) {
+    ThrowStringEscapeError(loc, offset, "numeric escape is out of range for one byte");
+  }
+  value.push_back(static_cast<char>(byte));
+  pos += static_cast<size_t>(parsed.ptr - digits.data());
+}
+
+std::string DecodeStringLiteral(std::string_view literal, const athena::location& loc) {
+  const auto body = literal.substr(1, literal.size() - 2);
+  std::string value;
+  value.reserve(body.size());
+  for (size_t pos = 0; pos < body.size();) {
+    if (body[pos] == '\\') {
+      AppendStringEscape(value, body, pos, loc);
+    } else {
+      value.push_back(body[pos++]);
+    }
+  }
+  return value;
 }
 
 }  // namespace
@@ -143,10 +215,13 @@ T ParseFloatingLiteral(const char* text, size_t length, size_t suffix_length, co
 
 %option noyywrap nounput noinput batch nodefault
 
+%x RAW_STRING
+
 id    [a-zA-Z][a-zA-Z_0-9]*
 int   [0-9]+
 float ([0-9]+\.[0-9]*)|([0-9]*\.[0-9]+)
 blank [ \t\r]
+raw_delimiter [-a-zA-Z0-9_{}\[\]#<>%:;.?*+/^&|~!=,\"']{0,16}
 
 %{
   // Code run each time a pattern is matched.
@@ -156,6 +231,8 @@ blank [ \t\r]
 %{
   // A handy shortcut to the location held by the Parser.
   athena::location& loc = builder.GetLocation();
+  std::string raw_terminator;
+  std::string raw_value;
   // Code run each time yylex is called.
   loc.step ();
 %}
@@ -233,8 +310,39 @@ blank [ \t\r]
 {int}"f64"    return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 3, loc), loc);
 
 
-\"([^\\\"]|\\.)*\"     return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
-\'([^\\\']|\\.)*\'     return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
+\"([^\\\"\r\n]|\\[^\r\n])*\" |
+\'([^\\\'\r\n]|\\[^\r\n])*\' {
+  return athena::Parser::make_STRING(DecodeStringLiteral({yytext, yyleng}, loc), loc);
+}
+
+\"|\'      throw athena::Parser::syntax_error(loc, "unterminated string literal");
+
+R\"{raw_delimiter}\( {
+  raw_terminator = ')';
+  raw_terminator.append(yytext + 2, yyleng - 3);
+  raw_terminator.push_back('"');
+  BEGIN(RAW_STRING);
+}
+R\"        throw athena::Parser::syntax_error(loc, "invalid raw string delimiter");
+
+<RAW_STRING>[^)\n]+ { raw_value.append(yytext, yyleng); }
+<RAW_STRING>\n      { raw_value.push_back('\n'); loc.lines(1); }
+<RAW_STRING>\){raw_delimiter}\"? {
+  // Keep only the matching terminator or the first ')' of a failed match.
+  const bool closes = std::string_view(yytext, yyleng).substr(0, raw_terminator.size()) == raw_terminator;
+  const auto consumed = closes ? raw_terminator.size() : 1;
+  loc.columns(-static_cast<int>(yyleng - consumed));
+  yyless(consumed);
+  if (closes) {
+    BEGIN(INITIAL);
+    return athena::Parser::make_STRING(std::move(raw_value), loc);
+  }
+  raw_value.push_back(')');
+}
+<RAW_STRING><<EOF>> {
+  BEGIN(INITIAL);
+  throw athena::Parser::syntax_error(loc, "unterminated raw string literal");
+}
 
 .          {
              const auto byte = static_cast<unsigned char>(yytext[0]);

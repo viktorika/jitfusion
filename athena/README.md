@@ -58,6 +58,27 @@ Note: Variables modified inside `when` branches must maintain the same type as t
   r = a;
   ```
 
+### String Literals
+
+Double-quoted strings decode C++ narrow-string escapes. Athena single-quoted
+strings use the same rules. Supported escapes are
+`\\`, `\"`, `\'`, `\?`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\v`.
+Octal escapes use up to three digits, and hexadecimal escapes (`\x` followed by
+hexadecimal digits) consume all consecutive hexadecimal digits. Both encode a
+single byte, including `\0`. Unicode escapes use `\u` with four hex digits or
+`\U` with eight and are encoded as UTF-8. Invalid escapes are parse errors.
+Ordinary quoted strings cannot contain literal line breaks.
+
+Raw strings use C++ spelling, such as `R"(text)"` or `R"tag(text)tag"`. They
+preserve backslashes, quotes and line breaks. A custom delimiter can contain
+up to 16 characters. Use one when the text contains the default closing
+sequence `)"`.
+
+Previously, ordinary quotes preserved backslashes. For existing values that
+need those bytes, switch to a raw literal, or escape each literal backslash
+as `\\` in an ordinary literal. For example, `StringLen("\n")` now returns
+1, and `StringLen(R"(\n)")` returns 2.
+
 ### Integer Types
 
 An integer literal without a suffix uses `i32` if its value fits, otherwise

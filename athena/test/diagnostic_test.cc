@@ -148,6 +148,18 @@ TEST(DiagnosticTest, UnderscoresAndSpecialCharactersInAllowedContextsRemainValid
   EXPECT_EQ(std::get<std::string>(result), "@ _");
 }
 
+TEST(DiagnosticTest, InvalidEscapeAfterMultilineRawString) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = R"dsl(R"(a
+b)" + "c\q";)dsl";
+  const auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("unknown escape sequence '\\q'"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 9"), std::string::npos) << msg;
+}
+
 TEST(DiagnosticTest, IntegerLiteralOverflowProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
