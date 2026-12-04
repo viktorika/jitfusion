@@ -16,6 +16,8 @@ Status CodeGen::Visit(UnaryOPNode &unary_op_node) {
 
   switch (unary_op_node.GetOp()) {
     case UnaryOPType::kPlus: {
+      JF_RETURN_NOT_OK(NumericTypeConvert(ctx_, unary_op_node.GetChild()->GetReturnType(),
+                                          unary_op_node.GetReturnType(), &child_value));
       value_ = child_value;
     } break;
     case UnaryOPType::kMinus: {
@@ -35,6 +37,8 @@ Status CodeGen::Visit(UnaryOPNode &unary_op_node) {
       value_ = ctx_.builder.CreateZExt(value_, ctx_.builder.getInt8Ty());
     } break;
     case UnaryOPType::kBitwiseNot: {
+      JF_RETURN_NOT_OK(NumericTypeConvert(ctx_, unary_op_node.GetChild()->GetReturnType(),
+                                          unary_op_node.GetReturnType(), &child_value));
       value_ = ctx_.builder.CreateNot(child_value, "bitwise_not");
     } break;
     default:

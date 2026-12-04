@@ -215,6 +215,7 @@ class TypeHelper {
   static bool IsRelationalBinaryOPType(BinaryOPType type);
   static bool IsLogicalBinaryOPType(BinaryOPType type);
 
+  static ValueType GetIntegerPromotedType(ValueType type);
   static ValueType GetPromotedType(ValueType lhs, ValueType rhs);
   static int GetBitWidthFromType(ValueType type);
 

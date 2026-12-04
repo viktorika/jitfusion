@@ -48,6 +48,7 @@
 #line 13 "parser.yy"
 
   #pragma once
+  #include <cstdint>
   #include <string>
   #include <string_view>
   #include <utility>
@@ -77,7 +78,7 @@
   }
   }
 
-#line 81 "parser.hh"
+#line 82 "parser.hh"
 
 # include <cassert>
 # include <cstdlib> // std::abort
@@ -218,7 +219,7 @@
 
 #line 10 "parser.yy"
 namespace athena {
-#line 222 "parser.hh"
+#line 223 "parser.hh"
 
 
 
@@ -3537,18 +3538,18 @@ switch (yykind)
 
 #line 10 "parser.yy"
 } // athena
-#line 3541 "parser.hh"
+#line 3542 "parser.hh"
 
 
 // "%code provides" blocks.
-#line 52 "parser.yy"
+#line 53 "parser.yy"
 
 // Give Flex the prototype of yylex we want ...
 #define YY_DECL athena::Parser::symbol_type athena_yylex(yyscan_t yyscanner, athena::ProgramAstBuilder &builder)
 // ... and declare it for the parser's sake.
 YY_DECL;
 
-#line 3552 "parser.hh"
+#line 3553 "parser.hh"
 
 
 #endif // !YY_YY_PARSER_HH_INCLUDED

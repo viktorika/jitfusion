@@ -16,6 +16,96 @@ using athena::ValueType;
 using test::LoadF32;
 using test::LoadU32;
 
+namespace {
+
+template <typename T>
+void CheckCppResult(const std::unique_ptr<FunctionRegistry>& registry, const std::string& code, T expected) {
+  SCOPED_TRACE(code);
+  AthenaExpression expression;
+  auto st = expression.Compile(code + ";", registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  ASSERT_TRUE(std::holds_alternative<T>(result));
+  EXPECT_EQ(std::get<T>(result), expected);
+}
+
+}  // namespace
+
+TEST(UnaryOperatorTest, SmallIntegerPromotionsMatchCpp) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "+12i8", +int8_t{12}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-12i8", -int8_t{12}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "~12i8", ~int8_t{12}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "+255u8", +uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-255u8", -uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "~255u8", ~uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "+32767i16", +int16_t{32767}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-32767i16", -int16_t{32767}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "~32767i16", ~int16_t{32767}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "+65535u16", +uint16_t{65535}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-65535u16", -uint16_t{65535}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "~65535u16", ~uint16_t{65535}));
+}
+
+TEST(UnaryOperatorTest, VariableAndFunctionResultPromotionsMatchCpp) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "x = 255u8; +x", +uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "x = 255u8; ~x", ~uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "x = 12i8; -x", -int8_t{12}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "+GetAt([255u8], 0u32)", +uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "~GetAt([255u8], 0u32)", ~uint8_t{255}));
+}
+
+TEST(BinaryOperatorTest, SmallIntegerArithmeticAndBitwisePromotionsMatchCpp) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "127i8 + 1i8", int8_t{127} + int8_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "0u8 - 1u8", uint8_t{0} - uint8_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "255u8 * 255u8", uint8_t{255} * uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "255u8 / 2u8", uint8_t{255} / uint8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "255u8 % 2u8", uint8_t{255} % uint8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "12i8 & 255u8", int8_t{12} & uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "12i8 | 255u8", int8_t{12} | uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "12i8 ^ 255u8", int8_t{12} ^ uint8_t{255}));
+}
+
+TEST(BinaryOperatorTest, MixedSignednessUsesCppCommonType) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i8 + 255u8", int8_t{-1} + uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i32 + 1u32", int32_t{-1} + uint32_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i64 + 4294967295u32", int64_t{-1} + uint32_t{4294967295U}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i64 + 1u64", int64_t{-1} + uint64_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i8 < 255u8", uint8_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i32 < 1u32", uint8_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i64 < 4294967295u32", uint8_t{1}));
+}
+
+TEST(BinaryOperatorTest, ShiftResultUsesPromotedLeftOperand) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "255u8 << 1i64", uint8_t{255} << int64_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "255u8 >> 1u64", uint8_t{255} >> uint64_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-16i8 >> 2u64", int8_t{-16} >> uint64_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "2147483648u32 >> 1i64", uint32_t{2147483648U} >> int64_t{1}));
+}
+
+TEST(BinaryOperatorTest, ConditionalBranchesPreserveIdenticalTypes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "if(1, 1i8, 2i8)", int8_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "if(0, 1i8, 2i8)", int8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "if(1, 1u8, 2i8)", true ? uint8_t{1} : int8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "if(0, 1u8, 2i8)", false ? uint8_t{1} : int8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "switch(0, 1i8, 1, 2i8, 3i8)", int8_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "switch(0, 1i8, 0, 2i8, 3i8)", int8_t{3}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "switch(1, 1u8, 2i8)", int32_t{1}));
+}
+
 TEST(UnaryOperatorTest, Test1) {
   AthenaExpression athena;
   std::unique_ptr<FunctionRegistry> func_registry;

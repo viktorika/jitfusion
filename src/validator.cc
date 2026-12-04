@@ -116,30 +116,9 @@ Status Validator::Visit(UnaryOPNode& unary_op_node) {
 
   switch (unary_op_node.GetOp()) {
     case UnaryOPType::kPlus:
-      unary_op_node.SetReturnType(child_return_type);
+    case UnaryOPType::kMinus:
+      unary_op_node.SetReturnType(TypeHelper::GetIntegerPromotedType(child_return_type));
       break;
-    case UnaryOPType::kMinus: {
-      switch (child_return_type) {
-        case ValueType::kI8:
-        case ValueType::kU8:
-        case ValueType::kI16:
-        case ValueType::kU16:
-          unary_op_node.SetReturnType(ValueType::kI32);
-          break;
-        case ValueType::kI32:
-        case ValueType::kU32:
-        case ValueType::kI64:
-        case ValueType::kU64:
-        case ValueType::kF32:
-        case ValueType::kF64:
-          unary_op_node.SetReturnType(child_return_type);
-          break;
-        default:
-          return Status::NotImplemented("[internal] unary minus not implemented for type ",
-                                        TypeHelper::TypeToString(child_return_type),
-                                        " (should have been caught by the numeric-type check above)");
-      }
-    } break;
     case UnaryOPType::kNot:
       unary_op_node.SetReturnType(ValueType::kU8);
       break;
@@ -148,7 +127,7 @@ Status Validator::Visit(UnaryOPNode& unary_op_node) {
         return MakeParseError(unary_op_node, "bitwise-not requires an integer operand, got " +
                                                  TypeHelper::TypeToString(child_return_type));
       }
-      unary_op_node.SetReturnType(child_return_type);
+      unary_op_node.SetReturnType(TypeHelper::GetIntegerPromotedType(child_return_type));
     } break;
     default:
       return Status::NotImplemented("[internal] UnaryOPType ", TypeHelper::UnaryOPTypeToString(unary_op_node.GetOp()),
@@ -224,7 +203,7 @@ Status Validator::Visit(BinaryOPNode& binary_op_node) {
                                                 TypeHelper::BinaryOPTypeToString(op) + "'");
     }
     if (op == BinaryOPType::kBitwiseShiftLeft || op == BinaryOPType::kBitwiseShiftRight) {
-      binary_op_node.SetReturnType(lhs_type);
+      binary_op_node.SetReturnType(TypeHelper::GetIntegerPromotedType(lhs_type));
     } else {
       binary_op_node.SetReturnType(TypeHelper::GetPromotedType(lhs_type, rhs_type));
     }
@@ -346,10 +325,10 @@ Status Validator::Visit(IfNode& if_node) {
                           "if condition must be a numeric type, got " + TypeHelper::TypeToString(arg_types[0]));
   }
 
-  if (TypeHelper::IsNumericType(arg_types[1]) && TypeHelper::IsNumericType(arg_types[2])) {
-    if_node.SetReturnType(TypeHelper::GetPromotedType(arg_types[1], arg_types[2]));
-  } else if (arg_types[1] == arg_types[2]) {
+  if (arg_types[1] == arg_types[2]) {
     if_node.SetReturnType(arg_types[1]);
+  } else if (TypeHelper::IsNumericType(arg_types[1]) && TypeHelper::IsNumericType(arg_types[2])) {
+    if_node.SetReturnType(TypeHelper::GetPromotedType(arg_types[1], arg_types[2]));
   } else {
     return MakeParseError(if_node, "if branches have incompatible types: " + TypeHelper::TypeToString(arg_types[1]) +
                                        " vs " + TypeHelper::TypeToString(arg_types[2]));
@@ -358,52 +337,46 @@ Status Validator::Visit(IfNode& if_node) {
 }
 
 Status Validator::Visit(SwitchNode& switch_node) {
-  auto size = switch_node.GetArgs().size();
+  const auto& args = switch_node.GetArgs();
+  const auto size = args.size();
   if (0U == (size & 1)) {
     return MakeParseError(switch_node,
                           "switch expects an odd number of arguments (cond, then, [cond, then, ...], default), got " +
                               std::to_string(size));
   }
-  std::vector<ValueType> arg_types;
-  arg_types.reserve(size);
-  for (const auto& arg : switch_node.GetArgs()) {
+  for (const auto& arg : args) {
     JF_RETURN_NOT_OK(arg->Accept(this));
     if (ValueType::kVoid == arg->GetReturnType()) {
       return MakeParseError(*arg, "switch argument cannot be void");
     }
-    arg_types.emplace_back(arg->GetReturnType());
   }
 
-  ValueType numeric_type = ValueType::kUnknown;
-  ValueType complex_type = ValueType::kUnknown;
-  for (std::size_t i = 0; i < size; i++) {
-    if (i + 1 != size && i % 2 == 0 && !TypeHelper::IsNumericType(switch_node.GetArgs()[i]->GetReturnType())) {
-      return MakeParseError(*switch_node.GetArgs()[i],
-                            "switch condition must be a numeric type, got " +
-                                TypeHelper::TypeToString(switch_node.GetArgs()[i]->GetReturnType()));
-    }
-    if (i % 2 != 0 || i + 1 == size) {
-      if (TypeHelper::IsNumericType(switch_node.GetArgs()[i]->GetReturnType())) {
-        numeric_type = TypeHelper::GetPromotedType(numeric_type, switch_node.GetArgs()[i]->GetReturnType());
-      } else {
-        if (complex_type != ValueType::kUnknown && complex_type != switch_node.GetArgs()[i]->GetReturnType()) {
-          return MakeParseError(*switch_node.GetArgs()[i],
-                                "switch branch has incompatible type: got " +
-                                    TypeHelper::TypeToString(switch_node.GetArgs()[i]->GetReturnType()) +
-                                    ", previously seen " + TypeHelper::TypeToString(complex_type));
-        }
-        complex_type = switch_node.GetArgs()[i]->GetReturnType();
+  ValueType result_type = ValueType::kUnknown;
+  for (std::size_t i = 0; i < size; ++i) {
+    const auto& arg = *args[i];
+    const auto type = arg.GetReturnType();
+    const bool is_condition = i % 2 == 0 && i + 1 < size;
+    if (is_condition) {
+      if (!TypeHelper::IsNumericType(type)) {
+        return MakeParseError(arg, "switch condition must be a numeric type, got " + TypeHelper::TypeToString(type));
       }
+      continue;
     }
-  }
 
-  if (complex_type != ValueType::kUnknown && numeric_type != ValueType::kUnknown) {
-    return MakeParseError(switch_node, "switch branches have incompatible types: mix of numeric (" +
-                                           TypeHelper::TypeToString(numeric_type) + ") and non-numeric (" +
-                                           TypeHelper::TypeToString(complex_type) + ")");
+    if (result_type == ValueType::kUnknown) {
+      result_type = type;
+      continue;
+    }
+    if (result_type == type) {
+      continue;
+    }
+    if (!TypeHelper::IsNumericType(result_type) || !TypeHelper::IsNumericType(type)) {
+      return MakeParseError(arg, "switch branches have incompatible types: " + TypeHelper::TypeToString(result_type) +
+                                     " vs " + TypeHelper::TypeToString(type));
+    }
+    result_type = TypeHelper::GetPromotedType(result_type, type);
   }
-  switch_node.SetReturnType(numeric_type == ValueType::kUnknown ? complex_type : numeric_type);
-
+  switch_node.SetReturnType(result_type);
   return Status::OK();
 }
 

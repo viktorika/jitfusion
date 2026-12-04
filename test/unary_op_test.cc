@@ -6,7 +6,6 @@
  */
 #include <cstdint>
 #include <memory>
-#include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -125,5 +124,5 @@ TEST(UnaryOPTest, BitwiseNotTest) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<int8_t>(result), ~value);
+  EXPECT_EQ(std::get<decltype(~value)>(result), ~value);
 }

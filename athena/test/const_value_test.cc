@@ -5,13 +5,337 @@
  * @Last Modified time: 2026-05-09 14:40:12
  */
 #include <athena.h>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <variant>
+#include "ast_builder.h"
 #include "gtest/gtest.h"
-#include "test_helper.h"
 
 using athena::AthenaExpression;
 using athena::FunctionRegistry;
 using athena::FunctionRegistryFactory;
 using athena::RetType;
+
+namespace {
+
+template <typename T>
+void CheckScalarLiteral(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal, T expected) {
+  SCOPED_TRACE(literal);
+  AthenaExpression expression;
+  auto st = expression.Compile(literal + ";", registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  ASSERT_TRUE(std::holds_alternative<T>(result));
+  EXPECT_EQ(std::get<T>(result), expected);
+}
+
+template <typename T>
+void CheckIntegerConstantAst(const std::string& literal, T expected) {
+  SCOPED_TRACE(literal);
+  athena::ProgramAstBuilder builder;
+  std::unique_ptr<jitfusion::ExecNode> node;
+  const std::string code = literal + ";";
+  auto st = builder.BuildExpression(code, &node);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  auto* constant = dynamic_cast<jitfusion::ConstantValueNode*>(node.get());
+  ASSERT_NE(constant, nullptr) << node->ToString();
+  ASSERT_TRUE(std::holds_alternative<T>(constant->GetVal()));
+  EXPECT_EQ(std::get<T>(constant->GetVal()), expected);
+  const auto& loc = node->GetLocation();
+  EXPECT_EQ(loc.begin_col, 1);
+  EXPECT_EQ(loc.end_col, static_cast<int>(literal.size() + 1));
+}
+
+template <typename T>
+void CheckIntegerNegationAst(const std::string& literal, T magnitude) {
+  SCOPED_TRACE(literal);
+  athena::ProgramAstBuilder builder;
+  std::unique_ptr<jitfusion::ExecNode> node;
+  const std::string code = literal + ";";
+  auto st = builder.BuildExpression(code, &node);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  auto* unary = dynamic_cast<jitfusion::UnaryOPNode*>(node.get());
+  ASSERT_NE(unary, nullptr) << node->ToString();
+  EXPECT_EQ(unary->GetOp(), jitfusion::UnaryOPType::kMinus);
+  auto* constant = dynamic_cast<jitfusion::ConstantValueNode*>(unary->GetChild());
+  ASSERT_NE(constant, nullptr);
+  ASSERT_TRUE(std::holds_alternative<T>(constant->GetVal()));
+  EXPECT_EQ(std::get<T>(constant->GetVal()), magnitude);
+  EXPECT_EQ(node->GetLocation().begin_col, 1);
+  EXPECT_EQ(node->GetLocation().end_col, static_cast<int>(literal.size() + 1));
+}
+
+template <typename T>
+void CheckIntegerListAst(const std::string& literal, T max, T first = T{0}) {
+  SCOPED_TRACE(literal);
+  athena::ProgramAstBuilder builder;
+  std::unique_ptr<jitfusion::ExecNode> node;
+  const std::string code = literal + ";";
+  auto st = builder.BuildExpression(code, &node);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  auto* list = dynamic_cast<jitfusion::ConstantListValueNode*>(node.get());
+  ASSERT_NE(list, nullptr) << node->ToString();
+  ASSERT_TRUE(std::holds_alternative<std::vector<T>>(list->GetValList()));
+  EXPECT_EQ(std::get<std::vector<T>>(list->GetValList()), (std::vector<T>{first, max}));
+}
+
+void CheckLiteralError(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal,
+                       const std::string& expected_error) {
+  SCOPED_TRACE(literal);
+  AthenaExpression expression;
+  auto st = jitfusion::Status::OK();
+  ASSERT_NO_THROW(st = expression.Compile(literal + ";", registry));
+  ASSERT_FALSE(st.ok());
+  const std::string message = st.ToString();
+  EXPECT_EQ(message.find("Parse Error:"), 0U) << message;
+  EXPECT_NE(message.find(expected_error), std::string::npos) << message;
+  EXPECT_NE(message.find("line 1"), std::string::npos) << message;
+}
+
+void CheckPositiveMinMagnitudeErrors(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal) {
+  const std::string error = "out of range";
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, error));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "+" + literal, error));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "(" + literal + ")", error));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "1 - " + literal, error));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "[" + literal + "]", error));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "if(1, " + literal + ", 0)", error));
+}
+
+}  // namespace
+
+TEST(ConstValueTest, SignedIntegerMaximums) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "127i8", std::numeric_limits<int8_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "32767i16", std::numeric_limits<int16_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "2147483647", std::numeric_limits<int32_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "2147483647i32", std::numeric_limits<int32_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "9223372036854775807i64", std::numeric_limits<int64_t>::max()));
+}
+
+TEST(ConstValueTest, DefaultIntegerLiteralsChooseSignedWidthBeforeNegation) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "2147483648", int64_t{2147483648LL}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "3000000000", int64_t{3000000000LL}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-2147483648", int64_t{-2147483648LL}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-2147483649", int64_t{-2147483649LL}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "9223372036854775807", std::numeric_limits<int64_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-127i8 - 1i8", int32_t{-128}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-2147483647i32 - 1i32", std::numeric_limits<int32_t>::min()));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "-9223372036854775807i64 - 1i64", std::numeric_limits<int64_t>::min()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerConstantAst("2147483648", int64_t{2147483648LL}));
+}
+
+TEST(ConstValueTest, NegativeIntegersKeepUnaryNodes) {
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-123", int32_t{123}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-(123)", int32_t{123}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-12i8", int8_t{12}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-123i16", int16_t{123}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-123i64", int64_t{123}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerNegationAst("-2147483648", int64_t{2147483648LL}));
+}
+
+TEST(ConstValueTest, NonLiteralNegationKeepsUnaryNode) {
+  athena::ProgramAstBuilder builder;
+  std::unique_ptr<jitfusion::ExecNode> node;
+  const std::string code = "x = 123; -x; -(1 + 2);";
+  auto st = builder.BuildPipeline(code, &node);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  auto* root = dynamic_cast<jitfusion::NoOPNode*>(node.get());
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->GetArgs().size(), 3U);
+  auto* variable = dynamic_cast<jitfusion::UnaryOPNode*>(root->GetArgs()[1].get());
+  ASSERT_NE(variable, nullptr);
+  EXPECT_EQ(variable->GetOp(), jitfusion::UnaryOPType::kMinus);
+  EXPECT_EQ(variable->GetChild()->GetExecNodeType(), jitfusion::ExecNodeType::kRefNode);
+  auto* expression = dynamic_cast<jitfusion::UnaryOPNode*>(root->GetArgs()[2].get());
+  ASSERT_NE(expression, nullptr);
+  EXPECT_EQ(expression->GetOp(), jitfusion::UnaryOPType::kMinus);
+  EXPECT_EQ(expression->GetChild()->GetExecNodeType(), jitfusion::ExecNodeType::kBinaryOPNode);
+}
+
+TEST(ConstValueTest, UnsignedNegationPreservesPromotionAndWrapping) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-255u8", int32_t{-255}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-65535u16", int32_t{-65535}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-4294967295u32", uint32_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-18446744073709551615u64", uint64_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-0u8", int32_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-0u64", uint64_t{0}));
+}
+
+TEST(ConstValueTest, IntegerLiteralNegationPreservesZeroAndPrecedence) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-0", int32_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-0i8", int32_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-0i64", int64_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-2*3", int32_t{-6}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-(1+2)", int32_t{-3}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "--127i8", int32_t{127}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-+123", int32_t{-123}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-12i8", int32_t{-12}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "+12i8", int32_t{12}));
+}
+
+TEST(ConstValueTest, IntegerListBoundariesPreserveElementTypes) {
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0i8, 127i8]", std::numeric_limits<int8_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0i16, 32767i16]", std::numeric_limits<int16_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0, 2147483647]", std::numeric_limits<int32_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0i64, 9223372036854775807i64]", std::numeric_limits<int64_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0u8, 255u8]", std::numeric_limits<uint8_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0u16, 65535u16]", std::numeric_limits<uint16_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0u32, 4294967295u32]", std::numeric_limits<uint32_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[0u64, 18446744073709551615u64]", std::numeric_limits<uint64_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckIntegerListAst("[2147483648, 3000000000]", int64_t{3000000000LL}, int64_t{2147483648LL}));
+}
+
+TEST(ConstValueTest, IntegerListOverflowIsCheckedAtEveryPosition) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal :
+       {"[129i8]", "[0i8, 128i8]", "[0i16, 32768i16]", "[0, 2147483648i32]", "[0i64, 9223372036854775808i64]",
+        "[0u8, 256u8]", "[0u16, 65536u16]", "[0u32, 4294967296u32]", "[0u64, 18446744073709551616u64]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range"));
+  }
+}
+
+TEST(ConstValueTest, MixedWidthIntegerListsRequireExplicitSuffixes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "[1, 3000000000]", "syntax error"));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[1i64, 3000000000]", int64_t{3000000000LL}, int64_t{1}));
+}
+
+TEST(ConstValueTest, OutOfRangeIntegersCannotBeHiddenInsideExpressions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"-(2147483648i32+0)", "-(+2147483648i32)", "~2147483648i32", "not 2147483648i32",
+                              "2147483648i32 and 0", "0 or 2147483648i32", "2147483648i32 in [0]",
+                              "[0] in 2147483648i32", "x = 2147483648i32; -x", "x = 1; x-2147483648i32"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range"));
+  }
+}
+
+TEST(ConstValueTest, UnsignedIntegerMaximums) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "255u8", std::numeric_limits<uint8_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "65535u16", std::numeric_limits<uint16_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "4294967295u32", std::numeric_limits<uint32_t>::max()));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "18446744073709551615u64", std::numeric_limits<uint64_t>::max()));
+}
+
+TEST(ConstValueTest, IntegerLiteralOverflowReturnsParseError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal :
+       {"9223372036854775808", "-9223372036854775808", "129i8", "32769i16", "2147483649i32", "9223372036854775809i64",
+        "-129i8", "-32769i16", "-2147483649i32", "-9223372036854775809i64", "300u8", "256u8", "65536u16",
+        "4294967296u32", "18446744073709551616u64", "999999999999999999999999999999999999999999999999"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range"));
+  }
+}
+
+TEST(ConstValueTest, FixedWidthIntegerRangeIsCheckedBeforeUnaryMinus) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"128i8", "32768i16", "2147483648i32", "9223372036854775808i64"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckPositiveMinMagnitudeErrors(registry, literal));
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "-" + std::string(literal), "out of range"));
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "-(" + std::string(literal) + ")", "out of range"));
+  }
+}
+
+TEST(ConstValueTest, ExplicitIntegerCastsUseCppConversionRules) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastI8(-128)", std::numeric_limits<int8_t>::min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastI16(-32768)", std::numeric_limits<int16_t>::min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastI32(-2147483648)", std::numeric_limits<int32_t>::min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastI32(255u8)", static_cast<int32_t>(uint8_t{255})));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "CastI64(4294967295u32)", static_cast<int64_t>(uint32_t{4294967295U})));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastU32(-1i8)", static_cast<uint32_t>(int8_t{-1})));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastU64(-1i32)", static_cast<uint64_t>(int32_t{-1})));
+}
+
+TEST(ConstValueTest, NegationWithParenthesesAndComments) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "- ( ( 2147483648 ) )", int64_t{-2147483648LL}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "- /* gap */ 127i8", int32_t{-127}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-(32767i16)", int32_t{-32767}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "-\n9223372036854775807i64", -std::numeric_limits<int64_t>::max()));
+}
+
+TEST(ConstValueTest, IntegerLiteralParsingPreservesOperatorsAndLeadingZeros) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1-2", int32_t{-1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1--2", int32_t{3}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1-(-127i8)", int32_t{128}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "00000000000000000000000000000000000000000000000042", int32_t{42}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "000255u8", uint8_t{255}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0i64", int64_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0u64", uint64_t{0}));
+}
+
+TEST(ConstValueTest, FloatingPointLiteralLimitsAndFormats) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "3.5f32", 3.5F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "42f32", 42.0F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "42f64", 42.0));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, ".5", 0.5));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5.", 5.0));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "340282346638528859811704183484516925440f32", std::numeric_limits<float>::max()));
+}
+
+TEST(ConstValueTest, FloatingPointLiteralOverflowReturnsParseError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const std::string huge = std::string(400, '9');
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, huge + ".0", "out of range for f64"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, huge + ".0f64", "out of range for f64"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, huge + "f64", "out of range for f64"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, huge + ".0f32", "out of range for f32"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, huge + "f32", "out of range for f32"));
+}
+
+TEST(ConstValueTest, FloatingPointLiteralUnderflowReturnsParseError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const std::string tiny = "0." + std::string(400, '0') + "1";
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, tiny, "out of range for f64"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, tiny + "f32", "out of range for f32"));
+}
+
+TEST(ConstValueTest, CompileSucceedsAfterLiteralParseError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto st = jitfusion::Status::OK();
+  ASSERT_NO_THROW(st = expression.Compile("18446744073709551616u64;", registry));
+  ASSERT_FALSE(st.ok());
+  st = expression.Compile("42;", registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
 
 TEST(ConstValueTest, Test1) {
   AthenaExpression athena;

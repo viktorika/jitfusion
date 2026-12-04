@@ -4,6 +4,7 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
+#include <limits>
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -14,6 +15,24 @@ using athena::FunctionSignature;
 using athena::RetType;
 using athena::ValueType;
 using test::LoadF32;
+
+TEST(IfTest, FloatingConditionMatchesCpp) {
+  AthenaExpression athena;
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32);
+  ASSERT_TRUE(registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadF32)).ok());
+  const auto status = athena.Compile("if(load(entry_arg, 0), 1, 2);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+
+  for (float condition :
+       {0.0F, -0.0F, -1.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+    SCOPED_TRACE(condition);
+    RetType result;
+    ASSERT_TRUE(athena.Execute(&condition, &result).ok());
+    EXPECT_EQ(std::get<int32_t>(result), condition ? 1 : 2);
+  }
+}
 
 TEST(SwitchTest, Test1) {
   AthenaExpression athena;

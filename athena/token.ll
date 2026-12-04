@@ -1,11 +1,69 @@
 %{
+#include <charconv>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include "parser.hh"
 #include <cerrno>
-#include <climits>
 #include <cstdlib>
 #include <cstring>
+
+namespace {
+
+template <typename T>
+T ParseIntegerLiteral(const char* text, size_t length, size_t suffix_length, const char* type,
+                      const athena::location& loc) {
+  const std::string_view literal(text, length);
+  const auto digits = literal.substr(0, length - suffix_length);
+  T value = 0;
+  const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+  if (result.ec != std::errc{} || result.ptr != digits.data() + digits.size()) {
+    throw athena::Parser::syntax_error(loc, "integer literal '" + std::string(literal) + "' is out of range for " + type);
+  }
+
+  return value;
+}
+
+athena::Parser::symbol_type MakeDefaultIntegerToken(const char* text, size_t length, const athena::location& loc) {
+  const auto value = ParseIntegerLiteral<int64_t>(text, length, 0, "i64", loc);
+  if (value <= std::numeric_limits<int32_t>::max()) {
+    return athena::Parser::make_I32(static_cast<int32_t>(value), loc);
+  }
+  return athena::Parser::make_I64(value, loc);
+}
+
+template <typename T>
+T ParseFloatingLiteral(const char* text, size_t length, size_t suffix_length, const athena::location& loc) {
+  const std::string literal(text, length);
+  const std::string digits = literal.substr(0, length - suffix_length);
+  const char* type = std::is_same_v<T, float> ? "f32" : "f64";
+  try {
+    size_t parsed = 0;
+    T value;
+    if constexpr (std::is_same_v<T, float>) {
+      value = std::stof(digits, &parsed);
+    } else {
+      value = std::stod(digits, &parsed);
+    }
+    if (parsed != digits.size()) {
+      throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
+    }
+    if (!std::isfinite(value)) {
+      throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
+    }
+    return value;
+  } catch (const std::invalid_argument&) {
+    throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
+  } catch (const std::out_of_range&) {
+    throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
+  }
+}
+
+}  // namespace
 %}
 
 %option prefix="athena_"
@@ -83,7 +141,7 @@
 #endif
 %}
 
-%option noyywrap nounput noinput batch
+%option noyywrap nounput noinput batch nodefault
 
 id    [a-zA-Z][a-zA-Z_0-9]*
 int   [0-9]+
@@ -158,25 +216,35 @@ blank [ \t\r]
 
 {id}       return  athena::Parser::make_IDENTIFIER (std::string(yytext), loc);
 
-{int}      return  athena::Parser::make_I32 (std::stoull(yytext), loc);
-{int}"u8"  return  athena::Parser::make_U8 (std::stoull(yytext), loc);
-{int}"u16" return  athena::Parser::make_U16 (std::stoull(yytext), loc);
-{int}"u32" return  athena::Parser::make_U32 (std::stoull(yytext), loc);
-{int}"u64" return  athena::Parser::make_U64 (std::stoull(yytext), loc);
-{int}"i8"  return  athena::Parser::make_I8 (std::stoull(yytext), loc);
-{int}"i16" return  athena::Parser::make_I16 (std::stoull(yytext), loc);
-{int}"i32" return  athena::Parser::make_I32 (std::stoull(yytext), loc);
-{int}"i64" return  athena::Parser::make_I64 (std::stoull(yytext), loc);
+{int}      return MakeDefaultIntegerToken(yytext, yyleng, loc);
+{int}"u8"  return athena::Parser::make_U8(ParseIntegerLiteral<uint8_t>(yytext, yyleng, 2, "u8", loc), loc);
+{int}"u16" return athena::Parser::make_U16(ParseIntegerLiteral<uint16_t>(yytext, yyleng, 3, "u16", loc), loc);
+{int}"u32" return athena::Parser::make_U32(ParseIntegerLiteral<uint32_t>(yytext, yyleng, 3, "u32", loc), loc);
+{int}"u64" return athena::Parser::make_U64(ParseIntegerLiteral<uint64_t>(yytext, yyleng, 3, "u64", loc), loc);
+{int}"i8"  return athena::Parser::make_I8(ParseIntegerLiteral<int8_t>(yytext, yyleng, 2, "i8", loc), loc);
+{int}"i16" return athena::Parser::make_I16(ParseIntegerLiteral<int16_t>(yytext, yyleng, 3, "i16", loc), loc);
+{int}"i32" return athena::Parser::make_I32(ParseIntegerLiteral<int32_t>(yytext, yyleng, 3, "i32", loc), loc);
+{int}"i64" return athena::Parser::make_I64(ParseIntegerLiteral<int64_t>(yytext, yyleng, 3, "i64", loc), loc);
 
-{float}       return  athena::Parser::make_F64 (std::stod(yytext), loc);
-{float}"f32"  return  athena::Parser::make_F32 (std::stof(yytext), loc);
-{float}"f64"  return  athena::Parser::make_F64 (std::stod(yytext), loc);
-{int}"f32"    return  athena::Parser::make_F32 (std::stof(yytext), loc);
-{int}"f64"    return  athena::Parser::make_F64 (std::stod(yytext), loc);
+{float}       return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 0, loc), loc);
+{float}"f32"  return athena::Parser::make_F32(ParseFloatingLiteral<float>(yytext, yyleng, 3, loc), loc);
+{float}"f64"  return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 3, loc), loc);
+{int}"f32"    return athena::Parser::make_F32(ParseFloatingLiteral<float>(yytext, yyleng, 3, loc), loc);
+{int}"f64"    return athena::Parser::make_F64(ParseFloatingLiteral<double>(yytext, yyleng, 3, loc), loc);
 
 
 \"([^\\\"]|\\.)*\"     return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
 \'([^\\\']|\\.)*\'     return  athena::Parser::make_STRING (std::string(yytext + 1, yyleng - 2), loc);
+
+.          {
+             const auto byte = static_cast<unsigned char>(yytext[0]);
+             if (byte >= 0x20 && byte <= 0x7e) {
+               throw athena::Parser::syntax_error(loc, "invalid character '" + std::string(yytext, yyleng) + "'");
+             }
+             const char* hex = "0123456789abcdef";
+             const std::string encoded{hex[byte >> 4], hex[byte & 0x0f]};
+             throw athena::Parser::syntax_error(loc, "invalid character (byte 0x" + encoded + ")");
+           }
 
 <<EOF>>    return  athena::Parser::make_YYEOF (loc);
 %%
@@ -184,7 +252,7 @@ blank [ \t\r]
 jitfusion::Status athena::ProgramAstBuilder::Scan(const std::string &code) {
   yyscan_t scanner;
   yylex_init(&scanner);
-  auto *buffer = yy_scan_string(code.c_str(), scanner);
+  auto *buffer = yy_scan_bytes(code.data(), code.size(), scanner);
   athena::Parser parser(scanner, *this);
   int res = parser();
   yy_delete_buffer(buffer, scanner);
