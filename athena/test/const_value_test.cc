@@ -379,6 +379,50 @@ TEST(ConstValueTest, Test4) {
   EXPECT_EQ(std::get<std::string>(ret), "abcde");
 }
 
+TEST(ConstValueTest, QuotedStringsDecodeCppEscapes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen("\n"))dsl", uint32_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("a\"b")", std::string("a\"b")));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"('a\'b')", std::string("a'b")));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("\\\?\a\b\f\n\r\t\v")", std::string("\\?\a\b\f\n\r\t\v")));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("\1012\x42Z\0C\377")", std::string("A2BZ\0C\377", 7)));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("\u4E2D\U0001F600")", std::string(u8"\u4E2D\U0001F600")));
+}
+
+TEST(ConstValueTest, RawStringsPreserveBytesAndMatchDelimiters) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen(R"(\n)"))dsl", uint32_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"()")dsl", std::string()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"(C:\new\test\)")dsl", std::string(R"(C:\new\test\)")));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"tag(first)"
+second)wrong"// \n))tag")dsl",
+                                             std::string("first)\"\nsecond)wrong\"// \\n)")));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, R"dsl(R"0123456789abcdef(x)0123456789abcdef"+"y")dsl", std::string("xy")));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(["a\0b", R"(\n)"])dsl",
+                                             std::vector<std::string>{std::string("a\0b", 3), "\\n"}));
+}
+
+TEST(ConstValueTest, InvalidStringLiteralEscapesAndDelimiters) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, R"("\q")", "unknown escape sequence"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, R"("\x")", "hexadecimal escape requires at least one digit"));
+  for (const char* literal : {R"("\x100")", R"("\400")", R"("\xffffffffffffffffffffffff")"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "numeric escape is out of range for one byte"));
+  }
+  for (const char* literal : {R"("\u123")", R"("\uD800")", R"("\U00110000")", R"("\u004z")"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "invalid Unicode escape"));
+  }
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "\"a\nb\"", "unterminated string literal"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "R\"bad tag(body)bad tag\"", "invalid raw string delimiter"));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckLiteralError(registry, "R\"0123456789abcdefg(x)0123456789abcdefg\"", "invalid raw string delimiter"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "R\"tag(body)wrong\"", "unterminated raw string literal"));
+}
+
 TEST(ConstValueTest, ListMergeOptimizeTest) {
   AthenaExpression athena;
   std::unique_ptr<FunctionRegistry> func_registry;
