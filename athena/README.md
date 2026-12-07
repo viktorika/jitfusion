@@ -104,9 +104,24 @@ remain `u8` in the DSL rather than C++ `bool`.
 
 All supported integer literals remain decimal, including those with leading
 zeros; C++ octal/hexadecimal syntax and standard suffixes are not introduced.
-List literals still require every element to have the same literal type,
-without automatic common-type conversion. Use `[1i64, 3000000000]` rather
-than `[1, 3000000000]`.
+List literals accept numbers with unary `+` or `-` and parentheses, as well
+as strings. Element types follow C++ `std::array` deduction: every element's
+result type must be identical, without automatic common-type conversion.
+For example, `[-1, 2]` is an `i32list`, `[1i8, 2i8]` is an `i8list`, and
+`[-1i8, +2i8]` is an `i32list` because unary signs promote small integers.
+`[-1i8, 2i8]` is rejected because the element types differ. Use
+`CastI8List([-128, 127])` for a narrow signed list, and
+`[1i64, 3000000000]` rather than `[1, 3000000000]` for wide integers.
+Variables, function calls and binary expressions are not list elements.
+
+### Floating-Point Literals
+
+Decimal floating-point literals support a fractional part, an exponent, or
+both: `1.5`, `.5`, `5.`, `1e20`, `1E+20`, and `1.5e-3`. The default type is
+`f64`; suffixes `f32` and `f64` select the corresponding type, including
+`1e20f32` and `42f64`. A leading sign is a unary operator, while the sign
+after `e` or `E` belongs to the exponent. These forms also work in lists,
+such as `[-1e-3, +2E2]`. Out-of-range values are parse errors.
 
 ## Execute Funtion
 

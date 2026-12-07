@@ -459,9 +459,17 @@ namespace athena {
       // "int8"
       char dummy7[sizeof (int8_t)];
 
+      // list_elements
+      char dummy8[sizeof (jitfusion::ConstantListValueType)];
+
+      // numeric_literal
+      // numeric_element
+      // list_element
+      char dummy9[sizeof (jitfusion::ConstantValueType)];
+
       // "identifier"
       // "string"
-      char dummy8[sizeof (std::string)];
+      char dummy10[sizeof (std::string)];
 
       // expr
       // term
@@ -474,59 +482,26 @@ namespace athena {
       // block
       // arg
       // boolean
-      char dummy9[sizeof (std::unique_ptr<jitfusion::ExecNode>)];
-
-      // f64_list
-      char dummy10[sizeof (std::vector<double>)];
-
-      // f32_list
-      char dummy11[sizeof (std::vector<float>)];
-
-      // i16_list
-      char dummy12[sizeof (std::vector<int16_t>)];
-
-      // i32_list
-      char dummy13[sizeof (std::vector<int32_t>)];
-
-      // i64_list
-      char dummy14[sizeof (std::vector<int64_t>)];
-
-      // i8_list
-      char dummy15[sizeof (std::vector<int8_t>)];
-
-      // string_list
-      char dummy16[sizeof (std::vector<std::string>)];
+      char dummy11[sizeof (std::unique_ptr<jitfusion::ExecNode>)];
 
       // elif_chain
       // args
-      char dummy17[sizeof (std::vector<std::unique_ptr<jitfusion::ExecNode>>)];
-
-      // u16_list
-      char dummy18[sizeof (std::vector<uint16_t>)];
-
-      // u32_list
-      char dummy19[sizeof (std::vector<uint32_t>)];
-
-      // u64_list
-      char dummy20[sizeof (std::vector<uint64_t>)];
-
-      // u8_list
-      char dummy21[sizeof (std::vector<uint8_t>)];
+      char dummy12[sizeof (std::vector<std::unique_ptr<jitfusion::ExecNode>>)];
 
       // "uint16"
-      char dummy22[sizeof (uint16_t)];
+      char dummy13[sizeof (uint16_t)];
 
       // "uint32"
-      char dummy23[sizeof (uint32_t)];
+      char dummy14[sizeof (uint32_t)];
 
       // "uint64"
-      char dummy24[sizeof (uint64_t)];
+      char dummy15[sizeof (uint64_t)];
 
       // "uint8"
-      char dummy25[sizeof (uint8_t)];
+      char dummy16[sizeof (uint8_t)];
 
       // program
-      char dummy26[sizeof (void*)];
+      char dummy17[sizeof (void*)];
     };
 
     /// The size of the largest semantic type.
@@ -714,28 +689,21 @@ namespace athena {
         S_expr = 60,                             // expr
         S_term = 61,                             // term
         S_literal = 62,                          // literal
-        S_list = 63,                             // list
-        S_i8_list = 64,                          // i8_list
-        S_i16_list = 65,                         // i16_list
-        S_i32_list = 66,                         // i32_list
-        S_i64_list = 67,                         // i64_list
-        S_u8_list = 68,                          // u8_list
-        S_u16_list = 69,                         // u16_list
-        S_u32_list = 70,                         // u32_list
-        S_u64_list = 71,                         // u64_list
-        S_f32_list = 72,                         // f32_list
-        S_f64_list = 73,                         // f64_list
-        S_string_list = 74,                      // string_list
-        S_function = 75,                         // function
-        S_infix_function = 76,                   // infix_function
-        S_named_function = 77,                   // named_function
-        S_when_block = 78,                       // when_block
-        S_elif_chain = 79,                       // elif_chain
-        S_block = 80,                            // block
-        S_81_1 = 81,                             // $@1
-        S_args = 82,                             // args
-        S_arg = 83,                              // arg
-        S_boolean = 84                           // boolean
+        S_numeric_literal = 63,                  // numeric_literal
+        S_numeric_element = 64,                  // numeric_element
+        S_list_element = 65,                     // list_element
+        S_list = 66,                             // list
+        S_list_elements = 67,                    // list_elements
+        S_function = 68,                         // function
+        S_infix_function = 69,                   // infix_function
+        S_named_function = 70,                   // named_function
+        S_when_block = 71,                       // when_block
+        S_elif_chain = 72,                       // elif_chain
+        S_block = 73,                            // block
+        S_74_1 = 74,                             // $@1
+        S_args = 75,                             // args
+        S_arg = 76,                              // arg
+        S_boolean = 77                           // boolean
       };
     };
 
@@ -800,6 +768,16 @@ namespace athena {
         value.move< int8_t > (std::move (that.value));
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.move< jitfusion::ConstantListValueType > (std::move (that.value));
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.move< jitfusion::ConstantValueType > (std::move (that.value));
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.move< std::string > (std::move (that.value));
@@ -819,53 +797,9 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (std::move (that.value));
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.move< std::vector<double> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.move< std::vector<float> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.move< std::vector<int16_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.move< std::vector<int32_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.move< std::vector<int64_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.move< std::vector<int8_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.move< std::vector<std::string> > (std::move (that.value));
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.move< std::vector<uint16_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.move< std::vector<uint32_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.move< std::vector<uint64_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.move< std::vector<uint8_t> > (std::move (that.value));
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -1010,6 +944,34 @@ namespace athena {
 #endif
 
 #if 201103L <= YY_CPLUSPLUS
+      basic_symbol (typename Base::kind_type t, jitfusion::ConstantListValueType&& v, location_type&& l)
+        : Base (t)
+        , value (std::move (v))
+        , location (std::move (l))
+      {}
+#else
+      basic_symbol (typename Base::kind_type t, const jitfusion::ConstantListValueType& v, const location_type& l)
+        : Base (t)
+        , value (v)
+        , location (l)
+      {}
+#endif
+
+#if 201103L <= YY_CPLUSPLUS
+      basic_symbol (typename Base::kind_type t, jitfusion::ConstantValueType&& v, location_type&& l)
+        : Base (t)
+        , value (std::move (v))
+        , location (std::move (l))
+      {}
+#else
+      basic_symbol (typename Base::kind_type t, const jitfusion::ConstantValueType& v, const location_type& l)
+        : Base (t)
+        , value (v)
+        , location (l)
+      {}
+#endif
+
+#if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::string&& v, location_type&& l)
         : Base (t)
         , value (std::move (v))
@@ -1038,104 +1000,6 @@ namespace athena {
 #endif
 
 #if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<double>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<double>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<float>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<float>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<int16_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<int16_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<int32_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<int32_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<int64_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<int64_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<int8_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<int8_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<std::string>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<std::string>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::vector<std::unique_ptr<jitfusion::ExecNode>>&& v, location_type&& l)
         : Base (t)
         , value (std::move (v))
@@ -1143,62 +1007,6 @@ namespace athena {
       {}
 #else
       basic_symbol (typename Base::kind_type t, const std::vector<std::unique_ptr<jitfusion::ExecNode>>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<uint16_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<uint16_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<uint32_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<uint32_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<uint64_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<uint64_t>& v, const location_type& l)
-        : Base (t)
-        , value (v)
-        , location (l)
-      {}
-#endif
-
-#if 201103L <= YY_CPLUSPLUS
-      basic_symbol (typename Base::kind_type t, std::vector<uint8_t>&& v, location_type&& l)
-        : Base (t)
-        , value (std::move (v))
-        , location (std::move (l))
-      {}
-#else
-      basic_symbol (typename Base::kind_type t, const std::vector<uint8_t>& v, const location_type& l)
         : Base (t)
         , value (v)
         , location (l)
@@ -1316,6 +1124,16 @@ namespace athena {
         value.copy< int8_t > (that.value);
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.copy< jitfusion::ConstantListValueType > (that.value);
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.copy< jitfusion::ConstantValueType > (that.value);
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.copy< std::string > (that.value);
@@ -1335,53 +1153,9 @@ namespace athena {
         value.copy< std::unique_ptr<jitfusion::ExecNode> > (that.value);
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.copy< std::vector<double> > (that.value);
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.copy< std::vector<float> > (that.value);
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.copy< std::vector<int16_t> > (that.value);
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.copy< std::vector<int32_t> > (that.value);
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.copy< std::vector<int64_t> > (that.value);
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.copy< std::vector<int8_t> > (that.value);
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.copy< std::vector<std::string> > (that.value);
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.copy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (that.value);
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.copy< std::vector<uint16_t> > (that.value);
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.copy< std::vector<uint32_t> > (that.value);
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.copy< std::vector<uint64_t> > (that.value);
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.copy< std::vector<uint8_t> > (that.value);
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -1446,6 +1220,16 @@ namespace athena {
         value.move< int8_t > (std::move (that.value));
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.move< jitfusion::ConstantListValueType > (std::move (that.value));
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.move< jitfusion::ConstantValueType > (std::move (that.value));
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.move< std::string > (std::move (that.value));
@@ -1465,53 +1249,9 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (std::move (that.value));
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.move< std::vector<double> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.move< std::vector<float> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.move< std::vector<int16_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.move< std::vector<int32_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.move< std::vector<int64_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.move< std::vector<int8_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.move< std::vector<std::string> > (std::move (that.value));
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.move< std::vector<uint16_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.move< std::vector<uint32_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.move< std::vector<uint64_t> > (std::move (that.value));
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.move< std::vector<uint8_t> > (std::move (that.value));
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -1587,6 +1327,16 @@ switch (yykind)
         value.template destroy< int8_t > ();
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.template destroy< jitfusion::ConstantListValueType > ();
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.template destroy< jitfusion::ConstantValueType > ();
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.template destroy< std::string > ();
@@ -1606,53 +1356,9 @@ switch (yykind)
         value.template destroy< std::unique_ptr<jitfusion::ExecNode> > ();
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.template destroy< std::vector<double> > ();
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.template destroy< std::vector<float> > ();
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.template destroy< std::vector<int16_t> > ();
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.template destroy< std::vector<int32_t> > ();
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.template destroy< std::vector<int64_t> > ();
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.template destroy< std::vector<int8_t> > ();
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.template destroy< std::vector<std::string> > ();
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.template destroy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > ();
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.template destroy< std::vector<uint16_t> > ();
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.template destroy< std::vector<uint32_t> > ();
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.template destroy< std::vector<uint64_t> > ();
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.template destroy< std::vector<uint8_t> > ();
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -3163,9 +2869,9 @@ switch (yykind)
     /// Constants.
     enum
     {
-      yylast_ = 441,     ///< Last index in yytable_.
-      yynnts_ = 28,  ///< Number of nonterminal symbols.
-      yyfinal_ = 73 ///< Termination state number.
+      yylast_ = 469,     ///< Last index in yytable_.
+      yynnts_ = 21,  ///< Number of nonterminal symbols.
+      yyfinal_ = 60 ///< Termination state number.
     };
 
 
@@ -3219,6 +2925,16 @@ switch (yykind)
         value.copy< int8_t > (YY_MOVE (that.value));
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.copy< jitfusion::ConstantListValueType > (YY_MOVE (that.value));
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.copy< jitfusion::ConstantValueType > (YY_MOVE (that.value));
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.copy< std::string > (YY_MOVE (that.value));
@@ -3238,53 +2954,9 @@ switch (yykind)
         value.copy< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (that.value));
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.copy< std::vector<double> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.copy< std::vector<float> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.copy< std::vector<int16_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.copy< std::vector<int32_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.copy< std::vector<int64_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.copy< std::vector<int8_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.copy< std::vector<std::string> > (YY_MOVE (that.value));
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.copy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.copy< std::vector<uint16_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.copy< std::vector<uint32_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.copy< std::vector<uint64_t> > (YY_MOVE (that.value));
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.copy< std::vector<uint8_t> > (YY_MOVE (that.value));
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -3366,6 +3038,16 @@ switch (yykind)
         value.move< int8_t > (YY_MOVE (s.value));
         break;
 
+      case symbol_kind::S_list_elements: // list_elements
+        value.move< jitfusion::ConstantListValueType > (YY_MOVE (s.value));
+        break;
+
+      case symbol_kind::S_numeric_literal: // numeric_literal
+      case symbol_kind::S_numeric_element: // numeric_element
+      case symbol_kind::S_list_element: // list_element
+        value.move< jitfusion::ConstantValueType > (YY_MOVE (s.value));
+        break;
+
       case symbol_kind::S_IDENTIFIER: // "identifier"
       case symbol_kind::S_STRING: // "string"
         value.move< std::string > (YY_MOVE (s.value));
@@ -3385,53 +3067,9 @@ switch (yykind)
         value.move< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (s.value));
         break;
 
-      case symbol_kind::S_f64_list: // f64_list
-        value.move< std::vector<double> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_f32_list: // f32_list
-        value.move< std::vector<float> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_i16_list: // i16_list
-        value.move< std::vector<int16_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_i32_list: // i32_list
-        value.move< std::vector<int32_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_i64_list: // i64_list
-        value.move< std::vector<int64_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_i8_list: // i8_list
-        value.move< std::vector<int8_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_string_list: // string_list
-        value.move< std::vector<std::string> > (YY_MOVE (s.value));
-        break;
-
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_u16_list: // u16_list
-        value.move< std::vector<uint16_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_u32_list: // u32_list
-        value.move< std::vector<uint32_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_u64_list: // u64_list
-        value.move< std::vector<uint64_t> > (YY_MOVE (s.value));
-        break;
-
-      case symbol_kind::S_u8_list: // u8_list
-        value.move< std::vector<uint8_t> > (YY_MOVE (s.value));
         break;
 
       case symbol_kind::S_U16: // "uint16"
@@ -3538,18 +3176,18 @@ switch (yykind)
 
 #line 10 "parser.yy"
 } // athena
-#line 3542 "parser.hh"
+#line 3180 "parser.hh"
 
 
 // "%code provides" blocks.
-#line 53 "parser.yy"
+#line 81 "parser.yy"
 
 // Give Flex the prototype of yylex we want ...
 #define YY_DECL athena::Parser::symbol_type athena_yylex(yyscan_t yyscanner, athena::ProgramAstBuilder &builder)
 // ... and declare it for the parser's sake.
 YY_DECL;
 
-#line 3553 "parser.hh"
+#line 3191 "parser.hh"
 
 
 #endif // !YY_YY_PARSER_HH_INCLUDED
