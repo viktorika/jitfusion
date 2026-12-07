@@ -4,12 +4,14 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
-#include <athena.h>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
 #include <variant>
 #include "ast_builder.h"
+#include "athena.h"
 #include "gtest/gtest.h"
 
 using athena::AthenaExpression;
@@ -30,6 +32,12 @@ void CheckScalarLiteral(const std::unique_ptr<FunctionRegistry>& registry, const
   ASSERT_TRUE(st.ok()) << st.ToString();
   ASSERT_TRUE(std::holds_alternative<T>(result));
   EXPECT_EQ(std::get<T>(result), expected);
+}
+
+template <typename T, size_t N>
+void CheckCppListLiteral(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal,
+                         const std::array<T, N>& expected) {
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, literal, std::vector<T>(expected.begin(), expected.end())));
 }
 
 template <typename T>
@@ -211,8 +219,76 @@ TEST(ConstValueTest, IntegerListOverflowIsCheckedAtEveryPosition) {
 TEST(ConstValueTest, MixedWidthIntegerListsRequireExplicitSuffixes) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "[1, 3000000000]", "syntax error"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "[1, 3000000000]", "list elements must have the same type"));
   ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[1i64, 3000000000]", int64_t{3000000000LL}, int64_t{1}));
+}
+
+TEST(ConstValueTest, SignedIntegerListsSupportUnarySigns) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1, 2]", std::array{-1, 2}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[1, -2, +3]", std::array{1, -2, +3}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1i64, +2i64]", std::array{-int64_t{1}, +int64_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[-1, 2]", int32_t{2}, int32_t{-1}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-2147483648, 2147483648]",
+                                              std::array{-int64_t{2147483648LL}, int64_t{2147483648LL}}));
+}
+
+TEST(ConstValueTest, IntegerListUnarySignsMatchCppPromotion) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1i8, +2i8]", std::array{-int8_t{1}, +int8_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1i16, +2i16]", std::array{-int16_t{1}, +int16_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-255u8, +2u8]", std::array{-uint8_t{255}, +uint8_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckCppListLiteral(registry, "[-65535u16, +2u16]", std::array{-uint16_t{65535}, +uint16_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1i8, 2, +3u16]", std::array{-int8_t{1}, 2, +uint16_t{3}}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerListAst("[-1i8, +2i8]", int32_t{2}, int32_t{-1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "CastI8List([-128, 127])", std::vector<int8_t>{-128, 127}));
+}
+
+TEST(ConstValueTest, UnsignedListNegationPreservesWrapping) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-4294967295u32, +2u32]",
+                                              std::array{-std::numeric_limits<uint32_t>::max(), +uint32_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-18446744073709551615u64, +2u64]",
+                                              std::array{-std::numeric_limits<uint64_t>::max(), +uint64_t{2}}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-0u32, +0u32]", std::array{-uint32_t{0}, +uint32_t{0}}));
+}
+
+TEST(ConstValueTest, NumericListSignsSupportParenthesesAndComments) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(
+      CheckCppListLiteral(registry, "[- /* gap */ (1), +((2)), --3, -+4]", std::array{-1, +2, -(-3), -(+4)}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[(1i8), (2i8)]", std::array{int8_t{1}, int8_t{2}}));
+}
+
+TEST(ConstValueTest, NumericListsRejectDifferentResultTypes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"[-1i8, 2i8]", "[1i8, -2i8]", "[1u16, +2u16]", "[-1, 2i64]", "[1, 2.0]", "[1.0f32, 2.0]",
+                              "[1, \"2\"]", "[\"1\", 2]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "list elements must have the same type"));
+  }
+}
+
+TEST(ConstValueTest, SignedListsCheckLiteralRangeBeforeNegation) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"[-128i8]", "[0, -128i8]", "[-32768i16]", "[-2147483648i32]", "[-9223372036854775808i64]",
+                              "[-256u8]", "[0u64, -18446744073709551616u64]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range"));
+  }
+}
+
+TEST(ConstValueTest, ListsStillRequireLiteralElements) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"[1 + 2]", "x = 1; [x]", "[CastI8(1)]", "[-\"1\"]", "[]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "syntax error"));
+  }
 }
 
 TEST(ConstValueTest, OutOfRangeIntegersCannotBeHiddenInsideExpressions) {
@@ -302,6 +378,58 @@ TEST(ConstValueTest, FloatingPointLiteralLimitsAndFormats) {
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5.", 5.0));
   ASSERT_NO_FATAL_FAILURE(
       CheckScalarLiteral(registry, "340282346638528859811704183484516925440f32", std::numeric_limits<float>::max()));
+}
+
+TEST(ConstValueTest, ScientificNotationSupportsSignsAndSuffixes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e20", 1e20));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1E+20", 1E+20));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.5e-3", 1.5e-3));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, ".5e2", .5e2));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5.e-1", 5.e-1));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-1e-3", -1e-3));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e2-3", 97.0));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e-2+3", 3.01));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e20f32", 1e20F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e20f64", 1e20));
+}
+
+TEST(ConstValueTest, FloatingPointListsSupportSignsAndScientificNotation) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1.5, +2.0]", std::array{-1.5, +2.0}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1e-3, +2E+2, 3.0]", std::array{-1e-3, +2E+2, 3.0}));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[-1.5f32, +2e2f32]", std::array{-1.5F, +2e2F}));
+  AthenaExpression expression;
+  ASSERT_TRUE(expression.Compile("[-0.0, +0.0];", registry).ok());
+  RetType result;
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  ASSERT_TRUE(std::holds_alternative<std::vector<double>>(result));
+  const auto& values = std::get<std::vector<double>>(result);
+  ASSERT_EQ(values.size(), 2U);
+  EXPECT_EQ(values[0], 0.0);
+  EXPECT_TRUE(std::signbit(values[0]));
+  EXPECT_FALSE(std::signbit(values[1]));
+}
+
+TEST(ConstValueTest, ScientificNotationRejectsIncompleteExponentsAndInvalidSuffixes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"1e", "1e+", "1e-", "1.0e", ".5e+", "1e 2", "1e2u32", "1e2i64"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "syntax error"));
+  }
+}
+
+TEST(ConstValueTest, ScientificNotationRangeErrorsReturnParseError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* literal : {"1e309", "1e309f64", "-1e309", "1e-400", "[0.0, -1e309]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range for f64"));
+  }
+  for (const char* literal : {"1e39f32", "-1e39f32", "1e-100f32", "[0f32, -1e39f32]"}) {
+    ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range for f32"));
+  }
 }
 
 TEST(ConstValueTest, FloatingPointLiteralOverflowReturnsParseError) {

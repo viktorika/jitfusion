@@ -44,7 +44,35 @@
 }
 
 %code {
+  #include <type_traits>
   #include "diagnostic.h"
+
+  namespace {
+
+  jitfusion::ConstantValueType ApplyNumericSign(const jitfusion::ConstantValueType& value, bool negate,
+                                                const athena::location& loc) {
+    return std::visit([&](const auto& number) -> jitfusion::ConstantValueType {
+      if constexpr (std::is_arithmetic_v<std::decay_t<decltype(number)>>) {
+        return negate ? -number : +number;
+      } else {
+        throw athena::Parser::syntax_error(loc, "unary operator requires a numeric list element");
+      }
+    }, value);
+  }
+
+  bool AppendListElement(jitfusion::ConstantListValueType& list, jitfusion::ConstantValueType value) {
+    return std::visit([&](auto& values) {
+      using T = typename std::decay_t<decltype(values)>::value_type;
+      auto* element = std::get_if<T>(&value);
+      if (!element) {
+        return false;
+      }
+      values.emplace_back(std::move(*element));
+      return true;
+    }, list);
+  }
+
+  }  // namespace
 }
 
 %parse-param { yyscan_t scanner }
@@ -148,21 +176,10 @@ YY_DECL;
 
 
 %nterm <std::unique_ptr<jitfusion::ExecNode>> list;
-
-%nterm <std::vector<int8_t>> i8_list;
-%nterm <std::vector<int16_t>> i16_list;
-%nterm <std::vector<int32_t>> i32_list;
-%nterm <std::vector<int64_t>> i64_list;
-
-%nterm <std::vector<uint8_t>> u8_list;
-%nterm <std::vector<uint16_t>> u16_list;
-%nterm <std::vector<uint32_t>> u32_list;
-%nterm <std::vector<uint64_t>> u64_list;
-
-%nterm <std::vector<float>> f32_list;
-%nterm <std::vector<double>> f64_list;
-
-%nterm <std::vector<std::string>> string_list;
+%nterm <jitfusion::ConstantValueType> numeric_literal;
+%nterm <jitfusion::ConstantValueType> numeric_element;
+%nterm <jitfusion::ConstantValueType> list_element;
+%nterm <jitfusion::ConstantListValueType> list_elements;
 
 %%
 %start program;
@@ -220,120 +237,53 @@ term:
 ;
 
 literal:
-  I8 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| I16 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| I32 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| I64 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| U8 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| U16 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| U32 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| U64 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| F32 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
-| F64 { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
+  numeric_literal { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(std::move($1)), @$, builder.GetSourceCode()); }
 | STRING { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>($1), @$, builder.GetSourceCode()); }
 | list { $$ = std::move($1); }
 | "true" { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(1)), @$, builder.GetSourceCode()); }
 | "false" { $$ = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(0)), @$, builder.GetSourceCode()); }
 ;
 
+numeric_literal:
+  I8 { $$ = $1; }
+| I16 { $$ = $1; }
+| I32 { $$ = $1; }
+| I64 { $$ = $1; }
+| U8 { $$ = $1; }
+| U16 { $$ = $1; }
+| U32 { $$ = $1; }
+| U64 { $$ = $1; }
+| F32 { $$ = $1; }
+| F64 { $$ = $1; }
+;
+
+numeric_element:
+  numeric_literal { $$ = std::move($1); }
+| "-" numeric_element %prec NEG { $$ = ApplyNumericSign($2, true, @$); }
+| "+" numeric_element %prec NEG { $$ = ApplyNumericSign($2, false, @$); }
+| "(" numeric_element ")" { $$ = std::move($2); }
+;
+
+list_element:
+  numeric_element { $$ = std::move($1); }
+| STRING { $$ = std::move($1); }
+;
+
 list:
-  "[" i8_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" i16_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" i32_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" i64_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" u8_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" u16_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" u32_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" u64_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" f32_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" f64_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
-| "[" string_list "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>($2), @$, builder.GetSourceCode()); }
+  "[" list_elements "]" { $$ = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>(std::move($2)), @$, builder.GetSourceCode()); }
 ;
 
-i8_list:
-  I8 { $$ = std::vector<int8_t>{$1}; }
-| i8_list "," I8 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-i16_list:
-  I16 { $$ = std::vector<int16_t>{$1}; }
-| i16_list "," I16 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-i32_list:
-  I32 { $$ = std::vector<int32_t>{$1}; }
-| i32_list "," I32 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-i64_list:
-  I64 { $$ = std::vector<int64_t>{$1}; }
-| i64_list "," I64 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-u8_list:
-  U8 { $$ = std::vector<uint8_t>{$1}; }
-| u8_list "," U8 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-u16_list:
-  U16 { $$ = std::vector<uint16_t>{$1}; }
-| u16_list "," U16 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-u32_list:
-  U32 { $$ = std::vector<uint32_t>{$1}; }
-| u32_list "," U32 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-u64_list:
-  U64 { $$ = std::vector<uint64_t>{$1}; }
-| u64_list "," U64 {
-  $1.emplace_back($3);
-  $$ = std::move($1);
-}
-;
-
-f32_list:
-  F32 { $$ = std::vector<float>{$1}; }
-| f32_list "," F32 {
-  $1.emplace_back(std::move($3));
-  $$ = std::move($1);
-}
-;
-
-f64_list:
-  F64 { $$ = std::vector<double>{$1}; }
-| f64_list "," F64 {
-  $1.emplace_back(std::move($3));
-  $$ = std::move($1);
-}
-;
-
-string_list:
-  STRING { $$ = std::vector<std::string>{$1}; }
-| string_list "," STRING {
-  $1.emplace_back(std::move($3));
+list_elements:
+  list_element {
+    $$ = std::visit([](const auto& value) -> jitfusion::ConstantListValueType {
+      return std::vector<std::decay_t<decltype(value)>>{value};
+    }, $1);
+  }
+| list_elements "," list_element {
+  if (!AppendListElement($1, std::move($3))) {
+    error(@3, "list elements must have the same type");
+    YYABORT;
+  }
   $$ = std::move($1);
 }
 ;

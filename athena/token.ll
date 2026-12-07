@@ -217,10 +217,12 @@ std::string DecodeStringLiteral(std::string_view literal, const athena::location
 
 %x RAW_STRING
 
-id    [a-zA-Z][a-zA-Z_0-9]*
-int   [0-9]+
-float ([0-9]+\.[0-9]*)|([0-9]*\.[0-9]+)
-blank [ \t\r]
+id       [a-zA-Z][a-zA-Z_0-9]*
+int      [0-9]+
+exponent [eE][+-]?[0-9]+
+fraction ([0-9]+\.[0-9]*|[0-9]*\.[0-9]+)
+float    ({fraction}{exponent}?|{int}{exponent})
+blank    [ \t\r]
 raw_delimiter [-a-zA-Z0-9_{}\[\]#<>%:;.?*+/^&|~!=,\"']{0,16}
 
 %{

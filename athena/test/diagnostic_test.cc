@@ -173,6 +173,32 @@ TEST(DiagnosticTest, IntegerLiteralOverflowProducesSourceContext) {
   EXPECT_NE(msg.find("^^^^^"), std::string::npos) << msg;
 }
 
+TEST(DiagnosticTest, ListElementTypeMismatchPointsToElement) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\nb = [-1i8, 2i8];";
+  const auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("list elements must have the same type"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 12"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("b = [-1i8, 2i8];"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("^^^"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, ScientificNotationOverflowProducesSourceContext) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  const std::string code = "a = 1;\nb = -1e309;";
+  const auto st = athena.Compile(code, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("out of range for f64"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 6"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("b = -1e309;"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("^^^^^"), std::string::npos) << msg;
+}
+
 TEST(DiagnosticTest, PipelineReportsLexicalErrors) {
   AthenaPipeline athena;
   auto reg = MakeRegistry();
