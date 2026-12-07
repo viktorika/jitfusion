@@ -93,6 +93,15 @@ Computes the square root of num.
 ## abs
 Computes the absolute value of the num.
 
+For integer input, the absolute value must fit the return type.
+`abs(i32)` with `INT32_MIN` and `abs(i64)` with `INT64_MIN` have undefined
+behavior, as in C++; there is no runtime range check or guaranteed
+`RuntimeError`. The `i8` and `i16` overloads return `i32`, so their signed
+minima are valid. See
+[Numeric Operation Preconditions](../README.md#numeric-operation-preconditions).
+
+    i32 abs(i8)
+    i32 abs(i16)
     i32 abs(i32)
     i64 abs(i64)
     f32 abs(f32)
@@ -146,6 +155,17 @@ Returns the greater of the given values.
 
 ## Cast
 Type Conversion Functions
+
+Scalar floating-point to integer casts truncate toward zero. The input must
+be finite, and the truncated value must fit the destination integer type.
+For example, `CastI8(127.9)` returns `127`, `CastI8(-128.9)` returns `-128`,
+and `CastU8(-0.9)` returns `0`. `NaN`, infinities, or an out-of-range
+truncated value have undefined behavior, as in C++, without runtime range
+checks or a guaranteed `RuntimeError`; no saturation or wraparound result
+is promised. See
+[Numeric Operation Preconditions](../README.md#numeric-operation-preconditions).
+This constraint concerns floating-point input, not string parsing or
+integer-to-integer conversion.
 
     u8  CastU8(u8)
     u8  CastU8(i8)
