@@ -127,7 +127,7 @@ struct ArtifactHeader {
   std::string target_triple;
   std::string cpu_name;
   ArtifactMode mode{ArtifactMode::kSingle};
-  FPMathMode fp_math_mode{FPMathMode::kFast};
+  FPMathMode fp_math_mode{FPMathMode::kStrict};
   // Per-entry return types; size doubles as the "num_entries" field
   // on the wire (always >= 1). Entry symbol names are intentionally
   // NOT stored — see the "Notable non-field" comment in the file

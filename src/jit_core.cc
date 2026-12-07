@@ -212,10 +212,8 @@ Status JitCore::CreateJit() {
           .setCompileFunctionCreator([fp_mode](llvm::orc::JITTargetMachineBuilder jtmb)
                                          -> llvm::Expected<std::unique_ptr<llvm::orc::IRCompileLayer::IRCompiler>> {
             jtmb.setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
-            if (fp_mode == FPMathMode::kFast) {
-              jtmb.getOptions().AllowFPOpFusion = llvm::FPOpFusion::Fast;
-              jtmb.getOptions().UnsafeFPMath = true;
-            }
+            jtmb.getOptions().AllowFPOpFusion =
+                fp_mode == FPMathMode::kFast ? llvm::FPOpFusion::Fast : llvm::FPOpFusion::Strict;
             return std::make_unique<llvm::orc::ConcurrentIRCompiler>(std::move(jtmb));
           })
           .create();
