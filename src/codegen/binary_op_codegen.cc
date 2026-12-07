@@ -225,7 +225,7 @@ Status CodeGen::SolveShortCircuitLogicalOp(BinaryOPNode &binary_op_node) {
   if (lhs_value->getType()->isIntegerTy()) {
     lhs_bool = ctx_.builder.CreateICmpNE(lhs_value, llvm::ConstantInt::get(lhs_value->getType(), 0), "lhs.tobool");
   } else if (lhs_value->getType()->isFloatingPointTy()) {
-    lhs_bool = ctx_.builder.CreateFCmpONE(lhs_value, llvm::ConstantFP::get(lhs_value->getType(), 0.0), "lhs.tobool");
+    lhs_bool = ctx_.builder.CreateFCmpUNE(lhs_value, llvm::ConstantFP::get(lhs_value->getType(), 0.0), "lhs.tobool");
   } else {
     return Status::RuntimeError("[internal] unsupported type for logical operator lhs (should be caught by validator)");
   }
@@ -246,7 +246,7 @@ Status CodeGen::SolveShortCircuitLogicalOp(BinaryOPNode &binary_op_node) {
   if (rhs_value->getType()->isIntegerTy()) {
     rhs_bool = ctx_.builder.CreateICmpNE(rhs_value, llvm::ConstantInt::get(rhs_value->getType(), 0), "rhs.tobool");
   } else if (rhs_value->getType()->isFloatingPointTy()) {
-    rhs_bool = ctx_.builder.CreateFCmpONE(rhs_value, llvm::ConstantFP::get(rhs_value->getType(), 0.0), "rhs.tobool");
+    rhs_bool = ctx_.builder.CreateFCmpUNE(rhs_value, llvm::ConstantFP::get(rhs_value->getType(), 0.0), "rhs.tobool");
   } else {
     return Status::RuntimeError("[internal] unsupported type for logical operator rhs (should be caught by validator)");
   }

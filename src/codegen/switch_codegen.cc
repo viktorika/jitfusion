@@ -5,7 +5,6 @@
  * @Last Modified time: 2026-04-08 14:21:00
  */
 #include "codegen.h"
-#include "type.h"
 
 namespace jitfusion {
 
@@ -44,7 +43,7 @@ Status CodeGen::Visit(SwitchNode &switch_node) {
     if (cond_value->getType()->isIntegerTy()) {
       cond_value = ctx_.builder.CreateICmpNE(cond_value, llvm::ConstantInt::get(cond_value->getType(), 0), "to_bool");
     } else if (cond_value->getType()->isFloatingPointTy()) {
-      cond_value = ctx_.builder.CreateFCmpONE(cond_value, llvm::ConstantFP::get(cond_value->getType(), 0.0), "to_bool");
+      cond_value = ctx_.builder.CreateFCmpUNE(cond_value, llvm::ConstantFP::get(cond_value->getType(), 0.0), "to_bool");
     } else {
       return Status::RuntimeError("[internal] unsupported type for switch condition (should be caught by validator)");
     }
