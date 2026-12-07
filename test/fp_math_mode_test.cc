@@ -225,7 +225,7 @@ TYPED_TEST(FPMathModeTest, SavedBatchArtifactPreservesBehavior) {
     BatchExecEngine loaded(option);
     status = loaded.LoadCompiled(blob, this->registry_);
     ASSERT_TRUE(status.ok()) << status.ToString();
-    ASSERT_EQ(loaded.GetFunctionCount(), 2u);
+    ASSERT_EQ(loaded.GetFunctionCount(), 2U);
     std::vector<RetType> actual;
     ASSERT_TRUE(loaded.ExecuteAll(input.data(), &actual).ok());
     EXPECT_EQ(actual, expected);
