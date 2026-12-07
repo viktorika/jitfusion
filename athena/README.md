@@ -123,6 +123,21 @@ both: `1.5`, `.5`, `5.`, `1e20`, `1E+20`, and `1.5e-3`. The default type is
 after `e` or `E` belongs to the exponent. These forms also work in lists,
 such as `[-1e-3, +2E2]`. Out-of-range values are parse errors.
 
+### Numeric Operation Preconditions
+
+Scalar integer `abs`, shifts (`<<` / `>>`), and floating-point to integer
+casts have unchecked input constraints, documented in
+[Numeric Operation Preconditions](../README.md#numeric-operation-preconditions).
+The absolute value must fit the return type, shift counts must be nonnegative
+and less than the promoted left operand's bit width, and floating-point casts
+require a finite input whose truncated value fits the target integer type.
+
+Violations have undefined behavior, as in C++, and are not guaranteed to
+produce a compile-time error or `RuntimeError`. Validate or constrain inputs
+upstream; do not rely on wraparound, saturation, or a particular result for
+invalid inputs. Literal range checks during parsing do not establish that
+subsequent operations satisfy these constraints.
+
 ## Execute Funtion
 
 `AthenaExpression` — expression mode:

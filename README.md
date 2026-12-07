@@ -200,6 +200,45 @@ The EntryArgumentNode always returns a pointer value, which is the input paramet
 
 The intermediate processes can all be converted into corresponding op nodes, function nodes, condition nodes, etc. Additionally, there are usually multiple execution flows within a single task, and these flows may use the same variables. To achieve maximum optimization, you can have all the store nodes ultimately point to a NoOP node, allowing LLVM to perform the optimization for you.
 
+## Numeric Operation Preconditions
+
+The following scalar operations retain C++-style undefined behavior outside
+their valid input ranges. JitFusion does not insert runtime checks for these
+preconditions; callers must validate or constrain inputs before execution.
+This applies both to directly constructed execution nodes and to Athena DSL
+expressions.
+
+| Operation | Required input range |
+| --- | --- |
+| Integer `abs(x)` | The absolute value must be representable in the return type. `abs(i32)` excludes `INT32_MIN` (`-2147483648`), and `abs(i64)` excludes `INT64_MIN` (`-9223372036854775808`). |
+| Integer `lhs << count` / `lhs >> count` | `0 <= count < N`, where `N` is the bit width of the left operand after integer promotion. `i8`, `u8`, `i16`, and `u16` promote to `i32`, so their counts must be in `0..31`, as for `i32`/`u32`; `i64`/`u64` allow `0..63`. |
+| Floating-point to integer conversion | The input must be finite, and its value after truncation toward zero must be representable in the destination integer type. `NaN`, infinities, and out-of-range truncated values are excluded. |
+
+`abs(i8)` and `abs(i16)` return `i32`, so all values of those input types are
+valid, including their signed minima.
+
+The shift-count constraint applies to the original count value, before any
+narrowing to the left operand's type. Do not rely on truncation or hardware
+masking to make an invalid count valid; for example, `1 << 4294967296u64`
+violates the precondition.
+
+For a floating-point input `x`, let `t = trunc(x)`. Conversion to a signed
+`N`-bit integer requires `-2^(N-1) <= t < 2^(N-1)`; conversion to an unsigned
+`N`-bit integer requires `0 <= t < 2^N`. This applies to scalar
+`CastI8`/`CastU8` through `CastI64`/`CastU64` with floating-point input.
+For example, `CastI8(127.9)`, `CastI8(-128.9)`, and `CastU8(-0.9)` are valid
+and return `127`, `-128`, and `0`; `CastI8(128.0)`, `CastI8(-129.0)`, and
+`CastU8(-1.0)` violate the precondition. These conversions do not promise
+saturation or wraparound for invalid inputs.
+
+Violating these preconditions is not guaranteed to produce a compilation
+error or `RuntimeError`; `Compile` and `Execute` may return `OK`. Undefined
+behavior is not limited to an incorrect numeric result: it can also affect
+comparisons, control flow, and subsequent execution, and can vary with
+optimization, LLVM version, or target architecture. The engine is not a
+safety boundary for untrusted expressions or inputs. These operation
+preconditions are separate from compile-time literal range and type checks.
+
 ## Batch compilation
 
 If you have many small expressions that all operate on the same inputs, you can compile them together into a single LLVM module with `BatchExecEngine`. All functions share the same JIT engine, so they use fewer memory pages and are slightly faster to initialize overall than compiling each expression in its own `ExecEngine`.
