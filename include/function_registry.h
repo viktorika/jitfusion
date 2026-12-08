@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-15 15:47:48
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 14:25:38
+ * @Last Modified time: 2026-12-08 15:24:38
  */
 #pragma once
 
@@ -21,6 +21,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Object/ObjectFile.h"
 #include "status.h"
 #include "type.h"
 
@@ -158,7 +159,10 @@ class FunctionRegistry {
   Status GetFuncBySign(FunctionSignature &func_sign, FunctionStructure *func_struct) const;
 
   Status SetCFuncAttr(llvm::Module *m);
+  // The one-argument overload maps all C functions; the others map only dependencies.
   Status MappingToJIT(llvm::orc::LLJIT *jit);
+  Status MappingToJIT(llvm::orc::LLJIT *jit, const llvm::Module &module);
+  Status MappingToJIT(llvm::orc::LLJIT *jit, const llvm::object::ObjectFile &object);
 
  private:
   FunctionRegistry() = default;
@@ -175,6 +179,7 @@ class FunctionRegistry {
   friend FunctionRegistryFactory;
 
   Status Init();
+  Status MappingToJIT(llvm::orc::LLJIT *jit, const std::function<bool(llvm::StringRef)> &is_required);
 };
 
 class FunctionRegistryFactory {

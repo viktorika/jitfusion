@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 12:49:42
+ * @Last Modified time: 2026-12-08 15:53:48
  */
 #include "jit_core.h"
 
@@ -12,11 +12,14 @@
 #include <vector>
 #include "codegen/codegen.h"
 #include "function/function_init.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
 #include "llvm/ExecutionEngine/Orc/ObjectTransformLayer.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Object/ObjectFile.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/DynamicLibrary.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
@@ -280,10 +283,14 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
           return obj_buf;
         });
   }
-  // optimize
+  // Entry lookup materializes the module synchronously; do not retain the registry afterward.
+  auto clear_transform = llvm::make_scope_exit(
+      [this] { jit_->getIRTransformLayer().setTransform(llvm::orc::IRTransformLayer::identityTransform); });
   jit_->getIRTransformLayer().setTransform(
-      [this](llvm::orc::ThreadSafeModule tsm, const llvm::orc::MaterializationResponsibility& /*r*/) {
-        tsm.withModuleDo([this](llvm::Module& module) {
+      [this, registry = func_registry.get()](
+          llvm::orc::ThreadSafeModule tsm,
+          const llvm::orc::MaterializationResponsibility& /*r*/) -> llvm::Expected<llvm::orc::ThreadSafeModule> {
+        auto status = tsm.withModuleDo([this, registry](llvm::Module& module) {
           llvm::PassBuilder pb;
 
           llvm::LoopAnalysisManager lam;
@@ -310,14 +317,16 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
             llvm::raw_string_ostream string_os(ir_code_);
             module.print(string_os, nullptr);
           }
+          return registry->MappingToJIT(jit_.get(), module);
         });
+        if (!status.ok()) {
+          return llvm::make_error<llvm::StringError>(status.ToString(), llvm::inconvertibleErrorCode());
+        }
         return tsm;
       });
   if (auto err = jit_->addIRModule(llvm::orc::ThreadSafeModule(std::move(owner), std::move(llvm_context)))) {
     return Status::RuntimeError("Failed to add module to JIT: ", llvm::toString(std::move(err)));
   }
-  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get()));
-
   out_func_ptrs->resize(symbol_names.size());
   for (size_t i = 0; i < symbol_names.size(); ++i) {
     auto off = jit_->lookup(symbol_names[i]);
@@ -339,11 +348,16 @@ Status JitCore::LoadObject(std::string_view object_bytes, const std::vector<std:
 
   auto obj_buf = llvm::MemoryBuffer::getMemBufferCopy(llvm::StringRef(object_bytes.data(), object_bytes.size()),
                                                       "jitfusion.loaded.o");
+  {
+    auto object = llvm::object::ObjectFile::createObjectFile(obj_buf->getMemBufferRef());
+    if (!object) {
+      return Status::RuntimeError("LoadCompiled: failed to parse object file: ", llvm::toString(object.takeError()));
+    }
+    JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get(), **object));
+  }
   if (auto err = jit_->addObjectFile(std::move(obj_buf))) {
     return Status::RuntimeError("LoadCompiled: addObjectFile failed: ", llvm::toString(std::move(err)));
   }
-  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get()));
-
   out_func_ptrs->resize(symbol_names.size());
   for (size_t i = 0; i < symbol_names.size(); ++i) {
     auto off = jit_->lookup(symbol_names[i]);
