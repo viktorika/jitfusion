@@ -123,6 +123,13 @@ both: `1.5`, `.5`, `5.`, `1e20`, `1E+20`, and `1.5e-3`. The default type is
 after `e` or `E` belongs to the exponent. These forms also work in lists,
 such as `[-1e-3, +2E2]`. Out-of-range values are parse errors.
 
+`AthenaExpression` and `AthenaPipeline` use `ExecEngineOption::fp_math_mode`,
+which now defaults to `kStrict`. `kFast` explicitly allows implicit multiply-add
+fusion in JIT-generated code; it does not change precompiled list kernels or
+guarantee online/offline agreement. See
+[Floating-Point Modes](../README.md#floating-point-modes) for the contract and
+upgrade notes.
+
 ### Numeric Operation Preconditions
 
 Scalar integer `abs`, shifts (`<<` / `>>`), and floating-point to integer

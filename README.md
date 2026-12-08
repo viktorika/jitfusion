@@ -325,7 +325,7 @@ When you reuse the same `ExecContext` across multiple `Execute(ExecContext&, ...
 | --- | --- | --- |
 | `exec_ctx_arena_alloc_min_chunk_size` | `4096` | Minimum chunk size for the per-execution arena created when you call an `Execute*` overload that does **not** take an explicit `ExecContext`. Ignored for the `ExecContext&` overloads (the caller owns the arena). |
 | `dump_ir` | `false` | When `true`, the fully optimized LLVM IR text is captured during `Compile` and made available via `GetIRCode()`. Useful for debugging; avoid enabling in production because serializing a large Module to text is expensive. |
-| `fp_math_mode` | `FPMathMode::kFast` | Floating-point semantics requested from the JIT backend. `kFast` enables FMA fusion and `-ffast-math`-style algebraic rewrites (1.3x - 2x faster on FP-heavy list kernels). Switch to `kStrict` if you need bit-for-bit IEEE-754 reproducibility (finance / risk / regression tests). |
+| `fp_math_mode` | `FPMathMode::kStrict` | Floating-point contraction policy for JIT-generated code. `kStrict` disables implicit multiply-add fusion that changes rounding; `kFast` allows fusion where profitable. Neither mode changes precompiled C functions or list kernels. |
 
 Example:
 
@@ -335,6 +335,43 @@ opt.fp_math_mode = FPMathMode::kStrict;
 opt.dump_ir      = true;
 ExecEngine exec_engine(opt);
 ```
+
+### Floating-Point Modes
+
+The default `kStrict` avoids implicit multiply-add fusion that changes the
+rounding of an expression such as `a * b + c`. Explicit FMA intrinsics retain
+their fused semantics in either mode.
+
+`kFast` allows the JIT backend to fuse multiply-add operations when supported
+and profitable. A fused operation rounds once instead of rounding both the
+product and the sum, so results can differ, including turning zero into a
+small nonzero value. `kFast` is **not** equivalent to `-ffast-math`: it does
+not enable approximate reciprocal replacement, reassociation, or assumptions
+that ignore NaN, infinities, or signed zero. Custom codegen functions remain
+responsible for any floating-point IR flags they explicitly emit.
+
+This option is shared by `ExecEngine`, `BatchExecEngine`, `AthenaExpression`,
+and `AthenaPipeline`. It affects JIT-generated code, not the already compiled
+bodies of registered C functions or list kernels. Those bodies follow their
+own build flags and scalar/SIMD implementations. Performance depends on the
+expression and target; there is no guaranteed speedup or list-kernel speedup
+from changing this option.
+
+`kStrict` is not a guarantee of bit-for-bit online/offline or cross-platform
+agreement. Matching results also requires matching input types, evaluation
+and reduction order, contraction policy, math libraries, SIMD implementations,
+and floating-point environment. Ordinary generated LLVM floating-point
+operations assume the default environment (round-to-nearest, no observable
+exception flags); this option does not add support for dynamic rounding modes
+or floating-point exception tracking.
+
+**Upgrade note:** the default has changed from `kFast` to `kStrict`. New
+compilations may therefore produce different floating-point results. Set
+`opt.fp_math_mode = FPMathMode::kFast` explicitly to retain the previous
+default's allowance for fusion. The enum values and compiled-artifact format
+are unchanged. `LoadCompiled` executes the saved machine code and restores
+its recorded mode; a constructor option or the new default does not alter
+that code. Recompile and save the expression again to apply a different mode.
 
 # Thread safety
 

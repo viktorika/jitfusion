@@ -71,25 +71,23 @@ struct ExecContext {
   void AddError(std::string msg) { errors.emplace_back(std::move(msg)); }
 };
 
-// Floating-point semantics to request from the JIT code generator.
+// Floating-point contraction policy for JIT-generated code.
 //
 // kStrict
-//   IEEE-754 conformant: NaN / +-Inf / signed zero / rounding mode are all
-//   preserved. No fused multiply-add reassociation, no algebraic rewrites
-//   that could change bit-for-bit results. Pick this for finance / risk /
-//   anything where reproducibility across machines & LLVM versions matters.
+//   Disables implicit multiply-add fusion that changes rounding. Ordinary
+//   floating-point operations use LLVM's default floating-point environment;
+//   this is not dynamic-rounding-mode or exception-tracking support.
 //
 // kFast
-//   Equivalent to enabling `-ffast-math` globally:
-//     * fused multiply-add (AllowFPOpFusion = Fast)
-//     * unsafe algebraic transforms (UnsafeFPMath = true), which implies
-//       NaN / Inf / signed-zero may be ignored and reassociation is allowed.
-//   Typically 1.3x - 2x faster on FP-heavy list kernels, but results can
-//   differ slightly from strict IEEE. Pick this for analytics / ML / search
-//   ranking where throughput dominates.
+//   Allows implicit multiply-add fusion where the target finds it profitable.
+//   Fused operations round once instead of twice and can change results.
+//   This is not -ffast-math: it does not enable reciprocal approximation,
+//   reassociation, or assumptions that ignore NaN / Inf / signed zero.
 //
-// The default is kFast for backwards compatibility with releases prior to
-// the introduction of this switch.
+// kStrict is the default. Neither mode changes precompiled C functions or
+// list kernels, and neither guarantees bitwise agreement across platforms,
+// math libraries, or offline implementations. Explicit FMA intrinsics retain
+// fused semantics in both modes. Custom codegen controls its own IR flags.
 //
 // On-wire stability: kStrict and kFast are pinned to numeric values 0 and
 // 1 respectively. The serialization format (compiled_artifact) writes
@@ -109,9 +107,9 @@ struct ExecEngineOption {
   // KB and requires a full Module walk), so it is disabled by default in
   // production.
   bool dump_ir{false};
-  // See FPMathMode above. Default stays kFast so that existing users'
-  // observed numeric behavior does not change when they upgrade.
-  FPMathMode fp_math_mode{FPMathMode::kFast};
+  // See FPMathMode above. Set kFast explicitly to retain the previous
+  // default's allowance for implicit multiply-add fusion.
+  FPMathMode fp_math_mode{FPMathMode::kStrict};
   // If true, the raw compiled object bytes are captured during
   // Compile() and retained in the engine so that SaveCompiled() can
   // serialize them afterwards. Defaults to false because capturing
