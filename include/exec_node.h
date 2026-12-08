@@ -185,14 +185,15 @@ struct VarInfo {
 
 class NoOPNode : public ExecNode {
  public:
+  enum class ResultMode : uint8_t { kDiscard, kLastValue };
+
   NoOPNode() = delete;
-  explicit NoOPNode(std::vector<std::unique_ptr<ExecNode>> args) : var_infos_(args.size()), args_(std::move(args)) {}
-  NoOPNode(std::vector<std::unique_ptr<ExecNode>> args, bool isolated)
-      : var_infos_(args.size()), args_(std::move(args)), isolated_(isolated) {}
-  NoOPNode(std::vector<VarInfo> var_infos, std::vector<std::unique_ptr<ExecNode>> args)
-      : var_infos_(std::move(var_infos)), args_(std::move(args)) {}
-  NoOPNode(std::vector<VarInfo> var_infos, std::vector<std::unique_ptr<ExecNode>> args, bool isolated)
-      : var_infos_(std::move(var_infos)), args_(std::move(args)), isolated_(isolated) {}
+  explicit NoOPNode(std::vector<std::unique_ptr<ExecNode>> args, bool isolated = false,
+                    ResultMode result_mode = ResultMode::kDiscard)
+      : var_infos_(args.size()), args_(std::move(args)), isolated_(isolated), result_mode_(result_mode) {}
+  NoOPNode(std::vector<VarInfo> var_infos, std::vector<std::unique_ptr<ExecNode>> args, bool isolated = false,
+           ResultMode result_mode = ResultMode::kDiscard)
+      : var_infos_(std::move(var_infos)), args_(std::move(args)), isolated_(isolated), result_mode_(result_mode) {}
   Status Accept(Visitor* visitor) override;
   ExecNodeType GetExecNodeType() override;
   void AppendArgs(std::unique_ptr<ExecNode>&& arg);
@@ -203,6 +204,7 @@ class NoOPNode : public ExecNode {
   [[nodiscard]] const std::vector<VarInfo>& GetVarInfos() const { return var_infos_; }
 
   [[nodiscard]] bool IsIsolated() const { return isolated_; }
+  [[nodiscard]] ResultMode GetResultMode() const { return result_mode_; }
 
  private:
   std::string ToStringImpl(const std::string& prefix) override;
@@ -211,6 +213,8 @@ class NoOPNode : public ExecNode {
   std::vector<VarInfo> var_infos_;
   std::vector<std::unique_ptr<ExecNode>> args_;
   bool isolated_{false};
+  // Returning the last value requires a nonempty, nonisolated sequence ending in a value.
+  ResultMode result_mode_{ResultMode::kDiscard};
 };
 
 class IfNode : public ExecNode {

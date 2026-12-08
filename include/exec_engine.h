@@ -52,7 +52,7 @@ class ExecEngine {
   // --- Execute -------------------------------------------------------------
   //
   // RetType* overloads: box the result into the std::variant RetType.
-  // void*    overloads: for entries whose root is a NoOPNode; data is
+  // void*    overloads: for entries with a void return type; data is
   //                     written by the user store function rather than
   //                     returned. `result` is forwarded to that store.
   Status Execute(void* entry_arguments, RetType* result);

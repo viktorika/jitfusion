@@ -4,6 +4,7 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-11 16:38:52
  */
+#include <array>
 #include <charconv>
 #include <cstring>
 #include <string_view>
@@ -43,12 +44,12 @@ inline uint8_t StringContains(StringStruct haystack, StringStruct needle) {
 template <typename T>
 inline StringStruct CastNumericToString(T value, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  char buf[64];
-  auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value);
-  int written = static_cast<int>(ptr - buf);
+  std::array<char, 64> buf;
+  auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+  int written = static_cast<int>(ptr - buf.data());
   StringStruct result;
   result.data = reinterpret_cast<char *>(exec_ctx->arena.Allocate(written));
-  memcpy(result.data, buf, written);
+  memcpy(result.data, buf.data(), written);
   result.len = written;
   return result;
 }

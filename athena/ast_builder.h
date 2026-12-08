@@ -59,6 +59,8 @@ class ProgramAstBuilder {
   enum class BuildMode : uint8_t { kExpression, kPipeline };
 
   Status Scan(const std::string& code);
+  std::unique_ptr<ExecNode> BuildStatementSequence(
+      jitfusion::NoOPNode::ResultMode result_mode = jitfusion::NoOPNode::ResultMode::kDiscard);
 
   std::vector<Statement> statements_;
   std::unordered_map<std::string, uint32_t> var2index_;

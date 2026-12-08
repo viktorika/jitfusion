@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-08 14:06:54
  */
 #include <array>
 #include <limits>
@@ -37,7 +37,13 @@ class FloatingTruthTest : public ::testing::Test {
 
   static std::array<T, 7> Conditions() {
     const T infinity = std::numeric_limits<T>::infinity();
-    return {T(0), T(-0.0), T(1), T(-1), infinity, -infinity, std::numeric_limits<T>::quiet_NaN()};
+    return {static_cast<T>(0),
+            static_cast<T>(-0.0),
+            static_cast<T>(1),
+            static_cast<T>(-1),
+            infinity,
+            static_cast<T>(-infinity),
+            std::numeric_limits<T>::quiet_NaN()};
   }
 
   athena::ExecEngineOption option_;

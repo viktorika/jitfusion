@@ -54,9 +54,10 @@ using jitfusion::U8ListStruct;
 using jitfusion::UnaryOPType;
 using jitfusion::ValueType;
 
-// AthenaExpression compiles and runs a single DSL expression. The result
-// is returned through the RetType variant. This is the simplest form of
-// usage — "one line of athena DSL, one value out".
+// AthenaExpression compiles and runs a DSL statement sequence. Variables
+// are bound in statement order, and the final statement's value is returned
+// through RetType. The final statement must be non-void; when blocks remain
+// pipeline-only.
 //
 // For multi-statement programs that write data through custom store
 // functions (the pipeline form), use AthenaPipeline below.
@@ -79,7 +80,7 @@ class AthenaExpression {
   AthenaExpression(const AthenaExpression&) = delete;
   AthenaExpression& operator=(const AthenaExpression&) = delete;
 
-  // Compile a single DSL expression into an executable entry function.
+  // Compile a DSL statement sequence into one value-returning entry function.
   Status Compile(const std::string& code, const std::unique_ptr<FunctionRegistry>& func_registry);
 
   // Run the compiled expression and box the result into RetType.
