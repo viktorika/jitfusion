@@ -40,11 +40,14 @@ namespace jitfusion {
 // `Execute(ExecContext&, ...)` overloads) avoids re-allocating the arena on
 // each call. The engine resets the arena and clears the error list at the
 // end of every Execute(ExecContext&, ...) call, so callers do NOT need to
-// invoke Clear() manually between calls. As a consequence, any pointer
-// returned through the arena (list / string payloads embedded in the
-// previous result) becomes invalid as soon as the next Execute call
-// returns — copy out anything you need to keep before issuing the next
-// call.
+// invoke Clear() manually between calls. Arena-backed string / list
+// payloads must not be used after the current execution ends. Store
+// callbacks must deep-copy any payloads that need to outlive execution
+// into caller-owned storage. Results returned through RetType own their
+// string / list data and remain valid independently of the arena.
+// Batch execution clears the context after each ExecuteAt call, not just
+// after the whole ExecuteAll call. Overloads without an explicit context
+// destroy their local context at the end of each execution.
 struct ExecContext {
   explicit ExecContext(int64_t alloc_min_chunk_size) : arena(alloc_min_chunk_size) {}
   Arena arena;

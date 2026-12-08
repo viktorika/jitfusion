@@ -98,6 +98,23 @@ TEST(DiagnosticTest, SyntaxErrorProducesSourceContext) {
   EXPECT_NE(msg.find("line 2, column 5"), std::string::npos) << msg;
   EXPECT_NE(msg.find("b = );"), std::string::npos) << msg;
   EXPECT_NE(msg.find('^'), std::string::npos) << msg;
+  EXPECT_EQ(msg.find(code), std::string::npos) << msg;
+  EXPECT_EQ(msg.find("a = 1;"), std::string::npos) << msg;
+}
+
+TEST(DiagnosticTest, PipelineSyntaxErrorProducesSourceContextWithoutFilename) {
+  AthenaPipeline athena;
+  auto reg = MakeRegistry();
+  const std::string code = "b = 2;\nc = );";
+  auto st = athena.Compile({"a = 1;", code}, reg);
+  ASSERT_FALSE(st.ok());
+  const std::string msg = st.ToString();
+  EXPECT_NE(msg.find("syntax error, unexpected"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("line 2, column 5"), std::string::npos) << msg;
+  EXPECT_NE(msg.find("c = );"), std::string::npos) << msg;
+  EXPECT_NE(msg.find('^'), std::string::npos) << msg;
+  EXPECT_EQ(msg.find(code), std::string::npos) << msg;
+  EXPECT_EQ(msg.find("a = 1;"), std::string::npos) << msg;
 }
 
 TEST(DiagnosticTest, InvalidCharacterProducesSourceContextWithoutEcho) {

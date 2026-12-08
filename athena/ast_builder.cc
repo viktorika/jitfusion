@@ -23,7 +23,7 @@ Status ProgramAstBuilder::BuildExpression(const std::string& code, std::unique_p
   parser_error_message_.clear();
   source_code_ = code;
   build_mode_ = BuildMode::kExpression;
-  location_.initialize(&code);
+  location_.initialize();
   if (auto st = Scan(code); !st.ok()) {
     return st;
   }
@@ -38,7 +38,7 @@ Status ProgramAstBuilder::BuildPipeline(const std::string& code, std::unique_ptr
   parser_error_message_.clear();
   source_code_ = code;
   build_mode_ = BuildMode::kPipeline;
-  location_.initialize(&code);
+  location_.initialize();
   if (auto st = Scan(code); !st.ok()) {
     return st;
   }
