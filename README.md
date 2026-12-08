@@ -315,7 +315,11 @@ If you find that you have significant overhead in memory allocation, you can per
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, void* result);
 ```
 
-When you reuse the same `ExecContext` across multiple `Execute(ExecContext&, ...)` calls, you do **not** need to call `exec_ctx.Clear()` yourself — the engine resets the arena and clears any accumulated errors at the end of each call. As a consequence, any pointer returned via the arena (list / string payloads owned by the previous result) becomes invalid as soon as the next `Execute` returns; copy out anything you need to keep before issuing the next call.
+When you reuse the same `ExecContext` across multiple `Execute(ExecContext&, ...)` calls, you do **not** need to call `exec_ctx.Clear()` yourself: the engine resets the arena and clears any accumulated errors at the end of each call. Overloads without an explicit context destroy their local context at the end of each execution. In batch execution, cleanup happens after **each `ExecuteAt`**, not only after the whole `ExecuteAll` call.
+
+Arena-backed string / list payloads are valid only during the current execution. Store callbacks that need to preserve these values must **deep-copy them into caller-owned storage inside the callback**; merely saving a `StringStruct` / `ListStruct` or its data pointer is insufficient. Do not wait until `Execute` returns to copy the payload. Although `Arena::Reset()` retains the first chunk for reuse, its old contents must not be relied on after cleanup.
+
+This restriction does **not** apply to string / list results returned through `RetType`: the engine copies them into owning `std::string` / `std::vector` values before cleanup, so they remain valid after `Execute` returns and across context reuse.
 
 ## Engine options
 

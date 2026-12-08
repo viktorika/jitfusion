@@ -18,6 +18,18 @@ using test::LoadF32;
 using test::LoadI32List;
 using test::StoreF32;
 
+namespace {
+
+void StoreStringCopy(void* output, athena::StringStruct value) {
+  static_cast<std::string*>(output)->assign(value.data, value.len);
+}
+
+void StoreI32ListCopy(void* output, athena::I32ListStruct value) {
+  static_cast<std::vector<int32_t>*>(output)->assign(value.data, value.data + value.len);
+}
+
+}  // namespace
+
 TEST(MixTest, Test1) {
   AthenaExpression athena;
   std::unique_ptr<FunctionRegistry> func_registry;
@@ -770,4 +782,64 @@ TEST(ExecContextTest, PipelineModeWithExecContext) {
   ASSERT_TRUE(athena.Execute(exec_ctx, value2.data(), output2.data()).ok());
   EXPECT_EQ(output2[0], 14);
   EXPECT_EQ(output2[1], 40);
+}
+
+TEST(ExecContextTest, StoreStringCopySurvivesExecutionAndContextReuse) {
+  AthenaPipeline athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  FunctionSignature load_sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kString);
+  ASSERT_TRUE(func_registry->RegisterReadOnlyCFunc(load_sign, reinterpret_cast<void*>(test::LoadStr)).ok());
+  FunctionSignature store_sign("store", {ValueType::kPtr, ValueType::kString}, ValueType::kVoid);
+  ASSERT_TRUE(func_registry->RegisterStoreCFunc(store_sign, reinterpret_cast<void*>(StoreStringCopy), 1).ok());
+  auto st = athena.Compile({R"(store(output, (load(entry_arg, 0) + "!") + "?");)"}, func_registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+
+  std::vector<std::string> first_input{std::string(128, 'a')};
+  const std::string first_expected = first_input[0] + "!?";
+  std::string implicit_result;
+  ASSERT_TRUE(athena.Execute(first_input.data(), &implicit_result).ok());
+  EXPECT_EQ(implicit_result, first_expected);
+
+  athena::ExecContext exec_ctx(64);
+  std::string first_result;
+  ASSERT_TRUE(athena.Execute(exec_ctx, first_input.data(), &first_result).ok());
+  EXPECT_EQ(first_result, first_expected);
+
+  std::vector<std::string> second_input{std::string(128, 'b')};
+  std::string second_result;
+  ASSERT_TRUE(athena.Execute(exec_ctx, second_input.data(), &second_result).ok());
+  EXPECT_EQ(second_result, second_input[0] + "!?");
+  EXPECT_EQ(first_result, first_expected);
+  EXPECT_EQ(implicit_result, first_expected);
+}
+
+TEST(ExecContextTest, StoreListCopySurvivesExecutionAndContextReuse) {
+  AthenaPipeline athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  FunctionSignature load_sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32List);
+  ASSERT_TRUE(func_registry->RegisterReadOnlyCFunc(load_sign, reinterpret_cast<void*>(LoadI32List)).ok());
+  FunctionSignature store_sign("store", {ValueType::kPtr, ValueType::kI32List}, ValueType::kVoid);
+  ASSERT_TRUE(func_registry->RegisterStoreCFunc(store_sign, reinterpret_cast<void*>(StoreI32ListCopy), 1).ok());
+  auto st = athena.Compile({"store(output, ListAdd(ListAdd(load(entry_arg, 0), 1), 2));"}, func_registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+
+  std::vector<std::vector<int32_t>> first_input{std::vector<int32_t>(32, 10)};
+  const std::vector<int32_t> first_expected(32, 13);
+  std::vector<int32_t> implicit_result;
+  ASSERT_TRUE(athena.Execute(first_input.data(), &implicit_result).ok());
+  EXPECT_EQ(implicit_result, first_expected);
+
+  athena::ExecContext exec_ctx(64);
+  std::vector<int32_t> first_result;
+  ASSERT_TRUE(athena.Execute(exec_ctx, first_input.data(), &first_result).ok());
+  EXPECT_EQ(first_result, first_expected);
+
+  std::vector<std::vector<int32_t>> second_input{std::vector<int32_t>(32, 20)};
+  std::vector<int32_t> second_result;
+  ASSERT_TRUE(athena.Execute(exec_ctx, second_input.data(), &second_result).ok());
+  EXPECT_EQ(second_result, std::vector<int32_t>(32, 23));
+  EXPECT_EQ(first_result, first_expected);
+  EXPECT_EQ(implicit_result, first_expected);
 }
