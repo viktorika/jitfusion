@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 16:14:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 16:18:56
+ * @Last Modified time: 2026-12-08 12:48:17
  */
 #include "compiled_artifact.h"
 
@@ -64,7 +64,7 @@ void AppendBytes(std::string& out, const char* data, std::size_t n) { out.append
 // ---------------------------------------------------------------------------
 class ArtifactReader {
  public:
-  explicit ArtifactReader(std::string_view buf) : buf_(buf), pos_(0) {}
+  explicit ArtifactReader(std::string_view buf) : buf_(buf) {}
 
   Status ReadU8(std::uint8_t* out) {
     if (pos_ + 1 > buf_.size()) {

@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 18:00:00
+ * @Last Modified time: 2026-12-08 12:49:42
  */
 #include "jit_core.h"
 
@@ -166,9 +166,7 @@ struct CommutativeCallCanonicalizerPass : public llvm::PassInfoMixin<Commutative
   }
 
  private:
-  static bool ShouldSwapArguments(llvm::Value* arg0, llvm::Value* arg1) {
-    return std::greater<llvm::Value*>()(arg0, arg1);
-  }
+  static bool ShouldSwapArguments(llvm::Value* arg0, llvm::Value* arg1) { return std::greater<>()(arg0, arg1); }
 };
 
 Status BuildEntryFunction(llvm::LLVMContext& llvm_context, std::unique_ptr<llvm::Module>& owner,

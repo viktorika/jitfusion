@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-08 12:39:48
  */
 #include <array>
 #include <cmath>
@@ -608,7 +608,7 @@ TEST(WhenTest, IntermediateVarsAndComplexExprInWhen) {
     ASSERT_TRUE(athena.Execute(value.data(), output.data()).ok());
     float dist = std::sqrt((60.0F * 60) + (80.0F * 80));
     EXPECT_NEAR(output[0], 2, 1e-5);
-    EXPECT_NEAR(output[1], dist * 0.05f, 1e-2);
+    EXPECT_NEAR(output[1], dist * 0.05F, 1e-2);
     EXPECT_NEAR(output[2], dist, 1e-2);
   }
   {

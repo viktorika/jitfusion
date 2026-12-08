@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 14:55:10
+ * @Last Modified time: 2026-12-08 12:39:34
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -39,7 +39,7 @@ float CountedComputeF32(void* entry_arguments, float a, float b) {
 float CountedTransformF32(void* entry_arguments, float a) {
   auto* data = reinterpret_cast<CSETestData*>(entry_arguments);
   data->transform_count++;
-  return a * 2.0f;
+  return a * 2.0F;
 }
 
 }  // namespace

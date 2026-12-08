@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-08 11:43:49
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-08 11:43:49
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-08 12:44:49
  */
 #include <cmath>
 #include <cstdint>
@@ -16,7 +16,7 @@
 namespace {
 
 class ExpressionSequenceTest : public ::testing::Test {
- protected:
+ public:
   void SetUp() override {
     ASSERT_TRUE(athena::FunctionRegistryFactory::CreateFunctionRegistry(&registry_).ok());
     athena::FunctionSignature sign("load", {athena::ValueType::kPtr}, athena::ValueType::kF64);
@@ -34,7 +34,8 @@ std::string MakeDoublingChain(int depth) {
   std::string code = "a0 = load(entry_arg);\n";
   for (int i = 1; i <= depth; ++i) {
     const std::string previous = "a" + std::to_string(i - 1);
-    code += "a" + std::to_string(i) + " = " + previous + " + " + previous + ";\n";
+    code += "a" + std::to_string(i) + " = " + previous + " + ";
+    code += previous + ";\n";
   }
   return code + "a" + std::to_string(depth) + ";";
 }
@@ -178,14 +179,14 @@ TEST_F(ExpressionSequenceTest, DoublingChainAstGrowsLinearly) {
 }
 
 TEST_F(ExpressionSequenceTest, CompilesAndExecutesDeepDoublingChain) {
-  constexpr int depth = 64;
+  constexpr int kDepth = 64;
   athena::AthenaExpression expression;
-  auto status = expression.Compile(MakeDoublingChain(depth), registry_);
+  auto status = expression.Compile(MakeDoublingChain(kDepth), registry_);
   ASSERT_TRUE(status.ok()) << status.ToString();
   for (double input : {-1.25, 1.25}) {
     athena::RetType result;
     ASSERT_TRUE(expression.Execute(&input, &result).ok());
-    EXPECT_DOUBLE_EQ(std::get<double>(result), std::ldexp(input, depth));
+    EXPECT_DOUBLE_EQ(std::get<double>(result), std::ldexp(input, kDepth));
   }
 }
 

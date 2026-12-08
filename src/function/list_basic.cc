@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:09:08
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:38:55
+ * @Last Modified time: 2026-12-08 12:46:46
  */
 #include <algorithm>
 #include <charconv>
@@ -151,12 +151,12 @@ StringListStruct ListCastNumericToString(InputListType a, void *exec_context) {
   StringListStruct result;
   result.data = reinterpret_cast<StringStruct *>(exec_ctx->arena.Allocate(a.len * sizeof(StringStruct)));
   result.len = a.len;
-  char buf[64];
+  std::array<char, 64> buf;
   for (uint32_t i = 0; i < a.len; i++) {
-    auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), a.data[i]);
-    int written = static_cast<int>(ptr - buf);
+    auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), a.data[i]);
+    int written = static_cast<int>(ptr - buf.data());
     result.data[i].data = reinterpret_cast<char *>(exec_ctx->arena.Allocate(written));
-    memcpy(result.data[i].data, buf, written);
+    memcpy(result.data[i].data, buf.data(), written);
     result.data[i].len = written;
   }
   return result;

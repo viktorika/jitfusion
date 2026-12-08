@@ -2,12 +2,11 @@
  * @Author: victorika
  * @Date: 2026-07-15 10:30:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-07-15 10:30:00
+ * @Last Modified time: 2026-12-08 12:40:08
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
-using athena::AthenaExpression;
 using athena::AthenaPipeline;
 using athena::FunctionRegistry;
 using athena::FunctionRegistryFactory;
