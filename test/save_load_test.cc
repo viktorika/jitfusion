@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 16:13:43
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 15:30:47
+ * @Last Modified time: 2026-12-08 15:57:24
  */
 /*
  * End-to-end tests for ExecEngine::SaveCompiled / LoadCompiled.
@@ -23,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "batch_exec_engine.h"
@@ -69,6 +70,15 @@ std::unique_ptr<ExecNode> MakeExecCtxValueCall(bool explicit_ctx) {
     args.emplace_back(std::make_unique<ExecContextNode>());
   }
   return std::make_unique<FunctionNode>("ctx_value", std::move(args));
+}
+
+std::unique_ptr<ExecNode> MakeConstantIf(bool condition, std::unique_ptr<ExecNode> then_node,
+                                         std::unique_ptr<ExecNode> else_node) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(static_cast<uint8_t>(condition)));
+  args.emplace_back(std::move(then_node));
+  args.emplace_back(std::move(else_node));
+  return std::make_unique<IfNode>(std::move(args));
 }
 
 std::unique_ptr<ExecNode> MakeListCall(std::string name, ConstantListValueType left, ConstantListValueType right) {
@@ -187,6 +197,54 @@ TEST(SaveLoadTest, LegacyExecContextRoundTrip) {
   ExecEngine dst;
   ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
   ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+TEST(SaveLoadTest, DeadBranchCFuncRoundTrip) {
+  auto reg = MakeRegistryWithExecCtxValue();
+  auto node = MakeConstantIf(true, std::make_unique<ConstantValueNode>(int32_t{7}), MakeExecCtxValueCall(false));
+  auto option = SaveCapableOption();
+  option.dump_ir = true;
+  ExecEngine src(option);
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  EXPECT_EQ(src.GetIRCode().find("ctx_value("), std::string_view::npos);
+  reg.reset();
+  RetType result;
+  ASSERT_TRUE(src.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 7);
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistry();
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 7);
+}
+
+TEST(SaveLoadTest, CompileRecoversFromMissingCodegenDependency) {
+  auto reg = MakeRegistry();
+  FunctionSignature sign("missing_dependency", {}, ValueType::kI32);
+  auto codegen = [](const FunctionSignature&, const std::vector<llvm::Type*>&, const std::vector<llvm::Value*>&,
+                    IRCodeGenContext& ctx) {
+    auto* type = llvm::FunctionType::get(llvm::Type::getInt32Ty(ctx.context), false);
+    auto callee = ctx.module.getOrInsertFunction("__jitfusion_test_missing_dependency", type);
+    return ctx.builder.CreateCall(callee);
+  };
+  ASSERT_TRUE(reg->RegisterLLVMIntrinicFunc(sign, codegen).ok());
+  std::unique_ptr<ExecNode> node =
+      std::make_unique<FunctionNode>("missing_dependency", std::vector<std::unique_ptr<ExecNode>>{});
+  ExecEngine engine;
+  auto status = engine.Compile(node, reg);
+  EXPECT_FALSE(status.ok());
+  reg.reset();
+
+  auto reg_retry = MakeRegistryWithExecCtxValue();
+  node = MakeExecCtxValueCall(false);
+  ASSERT_TRUE(engine.Compile(node, reg_retry).ok());
+  reg_retry.reset();
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<int32_t>(result), 42);
 }
 
@@ -375,6 +433,33 @@ TEST(SaveLoadTest, BatchFunctionDependenciesRoundTrip) {
   ASSERT_EQ(results.size(), 2U);
   EXPECT_EQ(std::get<int32_t>(results[0]), 42);
   EXPECT_EQ(std::get<std::vector<int64_t>>(results[1]), (std::vector<int64_t>{40, 20}));
+}
+
+TEST(SaveLoadTest, BatchDeadAndLiveCFuncRoundTrip) {
+  auto reg = MakeRegistryWithExecCtxValue();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(
+      MakeConstantIf(false, MakeExecCtxValueCall(false), std::make_unique<ConstantValueNode>(int32_t{7})));
+  nodes.emplace_back(MakeExecCtxValueCall(false));
+  BatchExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(nodes, reg).ok());
+  reg.reset();
+  std::vector<RetType> results;
+  ASSERT_TRUE(src.ExecuteAll(nullptr, &results).ok());
+  ASSERT_EQ(results.size(), 2U);
+  EXPECT_EQ(std::get<int32_t>(results[0]), 7);
+  EXPECT_EQ(std::get<int32_t>(results[1]), 42);
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistryWithExecCtxValue();
+  BatchExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  reg_load.reset();
+  ASSERT_TRUE(dst.ExecuteAll(nullptr, &results).ok());
+  ASSERT_EQ(results.size(), 2U);
+  EXPECT_EQ(std::get<int32_t>(results[0]), 7);
+  EXPECT_EQ(std::get<int32_t>(results[1]), 42);
 }
 
 // ---------------------------------------------------------------------------

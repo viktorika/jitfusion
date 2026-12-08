@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 12:49:42
+ * @Last Modified time: 2026-12-08 15:53:48
  */
 #include "jit_core.h"
 
@@ -12,12 +12,14 @@
 #include <vector>
 #include "codegen/codegen.h"
 #include "function/function_init.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
 #include "llvm/ExecutionEngine/Orc/ObjectTransformLayer.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/DynamicLibrary.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
@@ -270,7 +272,6 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
   }
 
   JF_RETURN_NOT_OK(CreateJit());
-  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get(), *owner));
 
   if (option_.enable_save_compiled) {
     jit_->getObjTransformLayer().setTransform(
@@ -282,10 +283,14 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
           return obj_buf;
         });
   }
-  // optimize
+  // Entry lookup materializes the module synchronously; do not retain the registry afterward.
+  auto clear_transform = llvm::make_scope_exit(
+      [this] { jit_->getIRTransformLayer().setTransform(llvm::orc::IRTransformLayer::identityTransform); });
   jit_->getIRTransformLayer().setTransform(
-      [this](llvm::orc::ThreadSafeModule tsm, const llvm::orc::MaterializationResponsibility& /*r*/) {
-        tsm.withModuleDo([this](llvm::Module& module) {
+      [this, registry = func_registry.get()](
+          llvm::orc::ThreadSafeModule tsm,
+          const llvm::orc::MaterializationResponsibility& /*r*/) -> llvm::Expected<llvm::orc::ThreadSafeModule> {
+        auto status = tsm.withModuleDo([this, registry](llvm::Module& module) {
           llvm::PassBuilder pb;
 
           llvm::LoopAnalysisManager lam;
@@ -312,7 +317,11 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
             llvm::raw_string_ostream string_os(ir_code_);
             module.print(string_os, nullptr);
           }
+          return registry->MappingToJIT(jit_.get(), module);
         });
+        if (!status.ok()) {
+          return llvm::make_error<llvm::StringError>(status.ToString(), llvm::inconvertibleErrorCode());
+        }
         return tsm;
       });
   if (auto err = jit_->addIRModule(llvm::orc::ThreadSafeModule(std::move(owner), std::move(llvm_context)))) {
