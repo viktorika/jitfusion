@@ -167,6 +167,28 @@ subsequent operations satisfy these constraints.
 
 `AthenaExpression` returns a value through the last statement and requires that no write operations occur during the process; otherwise, it results in undefined behavior. `AthenaPipeline` accepts multiple sets of code; each statement requires the user to define a custom store function to write data. The engine performs merge and optimization processing on all the code.
 
+### Expression Variables
+
+Expression mode evaluates statements in source order and returns the value of
+the final statement, whether it is an assignment or a standalone expression.
+The program must be nonempty and end with a non-void expression. `when` blocks
+remain available only in pipeline mode.
+
+An assignment evaluates its right-hand side before binding its name. A variable
+reference uses that binding instead of cloning and reevaluating the defining
+expression. For example, `a = 1; b = a; a = a + 1; b;` returns 1, while ending
+the same program with `a;` returns 2. Reassignments must preserve the variable's
+type, and `let` bindings cannot be reassigned. Every statement is type-checked,
+including statements whose values are unused.
+
+Previously, expression mode expanded variable references into copies of their
+defining expressions and compiled only the final expression. Assignments are
+now eager: `x = Len(ListAdd([1], [1, 2])); if(false, x, 7u32);` reports a runtime
+error from the earlier assignment. To make that computation conditional, keep
+it inside the branch: `if(false, Len(ListAdd([1], [1, 2])), 7u32);`. Inline
+`if()`, `switch()`, `and`, and `or` keep their existing conditional evaluation
+semantics. LLVM may eliminate unused computations when doing so is valid.
+
 ### Execution order
 
 `AthenaPipeline::Compile(codes, registry)` treats each element of `codes` as

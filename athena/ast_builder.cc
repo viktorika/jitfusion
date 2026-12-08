@@ -27,13 +27,11 @@ Status ProgramAstBuilder::BuildExpression(const std::string& code, std::unique_p
   if (auto st = Scan(code); !st.ok()) {
     return st;
   }
-  *result = std::move(statements_.back().expression);
+  *result = BuildStatementSequence(NoOPNode::ResultMode::kLastValue);
   return Status::OK();
 }
 
 Status ProgramAstBuilder::BuildPipeline(const std::string& code, std::unique_ptr<ExecNode>* result) {
-  std::vector<jitfusion::VarInfo> var_infos;
-  std::vector<std::unique_ptr<ExecNode>> args;
   statements_.clear();
   var2index_.clear();
   block_stack_.clear();
@@ -44,30 +42,17 @@ Status ProgramAstBuilder::BuildPipeline(const std::string& code, std::unique_ptr
   if (auto st = Scan(code); !st.ok()) {
     return st;
   }
-  var_infos.reserve(statements_.size());
-  args.reserve(statements_.size());
-  for (auto& statement : statements_) {
-    var_infos.emplace_back(std::move(statement.var_name), statement.is_const);
-    args.emplace_back(std::move(statement.expression));
-  }
-  auto root = std::unique_ptr<ExecNode>(new NoOPNode(std::move(var_infos), std::move(args)));
-  *result = std::move(root);
+  *result = BuildStatementSequence();
   return Status::OK();
 }
 
 std::unique_ptr<ExecNode> ProgramAstBuilder::MakeRefNode(const std::string& var_name) {
-  if (auto it = var2index_.find(var_name); it != var2index_.end()) {
-    if (build_mode_ == BuildMode::kPipeline) {
-      return std::make_unique<RefNode>(var_name);
-    }
-    return statements_[it->second].expression->Clone();
+  if (var2index_.find(var_name) != var2index_.end()) {
+    return std::make_unique<RefNode>(var_name);
   }
   for (auto it = block_stack_.rbegin(); it != block_stack_.rend(); ++it) {
-    if (auto found = it->var2index.find(var_name); found != it->var2index.end()) {
-      if (build_mode_ == BuildMode::kPipeline) {
-        return std::make_unique<RefNode>(var_name);
-      }
-      return it->statements[found->second].expression->Clone();
+    if (it->var2index.find(var_name) != it->var2index.end()) {
+      return std::make_unique<RefNode>(var_name);
     }
   }
   return nullptr;
@@ -89,6 +74,24 @@ void ProgramAstBuilder::EnterBlock() {
 }
 
 std::unique_ptr<ExecNode> ProgramAstBuilder::LeaveBlock() {
+  auto block_node = BuildStatementSequence();
+
+  auto& outer = block_stack_.back();
+  statements_ = std::move(outer.statements);
+  var2index_ = std::move(outer.var2index);
+  block_stack_.pop_back();
+
+  return block_node;
+}
+
+std::unique_ptr<ExecNode> ProgramAstBuilder::BuildStatementSequence(NoOPNode::ResultMode result_mode) {
+  jitfusion::SourceLocation loc;
+  if (!statements_.empty()) {
+    loc = statements_.front().expression->GetLocation();
+    const auto& last_loc = statements_.back().expression->GetLocation();
+    loc.end_line = last_loc.end_line;
+    loc.end_col = last_loc.end_col;
+  }
   std::vector<jitfusion::VarInfo> var_infos;
   std::vector<std::unique_ptr<ExecNode>> args;
   var_infos.reserve(statements_.size());
@@ -97,14 +100,9 @@ std::unique_ptr<ExecNode> ProgramAstBuilder::LeaveBlock() {
     var_infos.emplace_back(std::move(stmt.var_name), stmt.is_const);
     args.emplace_back(std::move(stmt.expression));
   }
-  auto block_node = std::unique_ptr<ExecNode>(new NoOPNode(std::move(var_infos), std::move(args)));
-
-  auto& outer = block_stack_.back();
-  statements_ = std::move(outer.statements);
-  var2index_ = std::move(outer.var2index);
-  block_stack_.pop_back();
-
-  return block_node;
+  auto root = std::make_unique<NoOPNode>(std::move(var_infos), std::move(args), false, result_mode);
+  root->SetLocation(loc);
+  return root;
 }
 
 }  // namespace athena

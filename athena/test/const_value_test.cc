@@ -48,11 +48,14 @@ void CheckIntegerConstantAst(const std::string& literal, T expected) {
   const std::string code = literal + ";";
   auto st = builder.BuildExpression(code, &node);
   ASSERT_TRUE(st.ok()) << st.ToString();
-  auto* constant = dynamic_cast<jitfusion::ConstantValueNode*>(node.get());
+  auto* root = dynamic_cast<jitfusion::NoOPNode*>(node.get());
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->GetArgs().size(), 1U);
+  auto* constant = dynamic_cast<jitfusion::ConstantValueNode*>(root->GetArgs().front().get());
   ASSERT_NE(constant, nullptr) << node->ToString();
   ASSERT_TRUE(std::holds_alternative<T>(constant->GetVal()));
   EXPECT_EQ(std::get<T>(constant->GetVal()), expected);
-  const auto& loc = node->GetLocation();
+  const auto& loc = constant->GetLocation();
   EXPECT_EQ(loc.begin_col, 1);
   EXPECT_EQ(loc.end_col, static_cast<int>(literal.size() + 1));
 }
@@ -65,15 +68,18 @@ void CheckIntegerNegationAst(const std::string& literal, T magnitude) {
   const std::string code = literal + ";";
   auto st = builder.BuildExpression(code, &node);
   ASSERT_TRUE(st.ok()) << st.ToString();
-  auto* unary = dynamic_cast<jitfusion::UnaryOPNode*>(node.get());
+  auto* root = dynamic_cast<jitfusion::NoOPNode*>(node.get());
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->GetArgs().size(), 1U);
+  auto* unary = dynamic_cast<jitfusion::UnaryOPNode*>(root->GetArgs().front().get());
   ASSERT_NE(unary, nullptr) << node->ToString();
   EXPECT_EQ(unary->GetOp(), jitfusion::UnaryOPType::kMinus);
   auto* constant = dynamic_cast<jitfusion::ConstantValueNode*>(unary->GetChild());
   ASSERT_NE(constant, nullptr);
   ASSERT_TRUE(std::holds_alternative<T>(constant->GetVal()));
   EXPECT_EQ(std::get<T>(constant->GetVal()), magnitude);
-  EXPECT_EQ(node->GetLocation().begin_col, 1);
-  EXPECT_EQ(node->GetLocation().end_col, static_cast<int>(literal.size() + 1));
+  EXPECT_EQ(unary->GetLocation().begin_col, 1);
+  EXPECT_EQ(unary->GetLocation().end_col, static_cast<int>(literal.size() + 1));
 }
 
 template <typename T>
@@ -84,7 +90,10 @@ void CheckIntegerListAst(const std::string& literal, T max, T first = T{0}) {
   const std::string code = literal + ";";
   auto st = builder.BuildExpression(code, &node);
   ASSERT_TRUE(st.ok()) << st.ToString();
-  auto* list = dynamic_cast<jitfusion::ConstantListValueNode*>(node.get());
+  auto* root = dynamic_cast<jitfusion::NoOPNode*>(node.get());
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->GetArgs().size(), 1U);
+  auto* list = dynamic_cast<jitfusion::ConstantListValueNode*>(root->GetArgs().front().get());
   ASSERT_NE(list, nullptr) << node->ToString();
   ASSERT_TRUE(std::holds_alternative<std::vector<T>>(list->GetValList()));
   EXPECT_EQ(std::get<std::vector<T>>(list->GetValList()), (std::vector<T>{first, max}));

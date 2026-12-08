@@ -271,6 +271,13 @@ Status Validator::Visit(NoOPNode& no_op_node) {
   const auto& var_infos = no_op_node.GetVarInfos();
   const auto& args = no_op_node.GetArgs();
   const bool isolated = no_op_node.IsIsolated();
+  const bool returns_last = no_op_node.GetResultMode() == NoOPNode::ResultMode::kLastValue;
+  if (returns_last && isolated) {
+    return MakeParseError(no_op_node, "isolated sequence cannot return a value");
+  }
+  if (returns_last && args.empty()) {
+    return MakeParseError(no_op_node, "value-returning sequence must not be empty");
+  }
   for (size_t i = 0; i < args.size(); ++i) {
     // When isolated=true, PushScope/PopScope is used to isolate variable types
     // between independent child groups. Each child runs in its own type scope so
@@ -301,7 +308,10 @@ Status Validator::Visit(NoOPNode& no_op_node) {
       type_scope_stack_.PopScope();
     }
   }
-  no_op_node.SetReturnType(ValueType::kVoid);
+  if (returns_last && args.back()->GetReturnType() == ValueType::kVoid) {
+    return MakeParseError(*args.back(), "value-returning sequence must end with a non-void expression");
+  }
+  no_op_node.SetReturnType(returns_last ? args.back()->GetReturnType() : ValueType::kVoid);
   return Status::OK();
 }
 

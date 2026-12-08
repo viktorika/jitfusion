@@ -140,11 +140,11 @@ I considered how many types of nodes are needed to represent a function in the e
 
     SwitchNode: Switch condition node.
 
-    NoOPNode: No operation node.
+    NoOPNode: Ordered statement sequence. Discards results by default; kLastValue returns the final child's value without changing scope behavior.
 
     IfBlockNode: Block-level if node. Unlike IfNode (which is an expression returning a value), IfBlockNode is a statement-level control flow node that can modify outer-scope variables within its branches. It supports when/elif/else semantics and is used in pipeline mode.
 
-    RefNode: Reference node. Used in pipeline mode to reference a named variable defined in a previous statement within the same NoOPNode, avoiding redundant subtree cloning and reducing IR bloat.
+    RefNode: Reference node. Used in expression and pipeline modes to reference a named variable bound in an earlier statement, avoiding redundant subtree cloning and reducing IR bloat.
 
     OutputNode: Used for optimizing complex scenarios. Data is not returned via a return value but is instead written using a custom store function.
 
@@ -266,7 +266,7 @@ exec_engine.ExecuteAt(2, entry_args, &r2);
 std::vector<RetType> results;
 exec_engine.ExecuteAll(entry_args, &results);
 
-// For batch-compiled functions whose root is a NoOPNode (void return type),
+// For batch-compiled functions with a void return type,
 // use the overloads that take a `void*` result pointer instead.
 ```
 

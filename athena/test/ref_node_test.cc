@@ -301,7 +301,7 @@ TEST(RefNodeTest, RefNodeWithListOperations) {
   EXPECT_EQ(output[1], 6);
 }
 
-TEST(RefNodeTest, ExpressionModeStillUsesClone) {
+TEST(RefNodeTest, ExpressionModeReturnsReferencedValue) {
   AthenaExpression athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());

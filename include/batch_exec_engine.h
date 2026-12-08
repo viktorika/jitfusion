@@ -61,7 +61,7 @@ class BatchExecEngine {
   //
   // Execute the i-th compiled entry. The RetType* overloads box the
   // result into the std::variant RetType and are the common case.
-  // The void* overloads are for entries whose root is a NoOPNode and
+  // The void* overloads are for entries with a void return type and
   // that write results through an OutputNode + store function instead.
   Status ExecuteAt(size_t index, void* entry_arguments, RetType* result);
   Status ExecuteAt(size_t index, ExecContext& exec_ctx, void* entry_arguments, RetType* result);
@@ -74,7 +74,7 @@ class BatchExecEngine {
   // `results` is resized to the function count.
   Status ExecuteAll(void* entry_arguments, std::vector<RetType>* results);
   Status ExecuteAll(ExecContext& exec_ctx, void* entry_arguments, std::vector<RetType>* results);
-  // For void-returning entries only (root = NoOPNode). `results` is passed
+  // For void-returning entries only. `results` is passed
   // through to the user store functions; its interpretation is up to the
   // caller.
   Status ExecuteAll(void* entry_arguments, void* results);
