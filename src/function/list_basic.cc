@@ -2,9 +2,10 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:09:08
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 12:46:46
+ * @Last Modified time: 2026-12-08 13:00:28
  */
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstring>
