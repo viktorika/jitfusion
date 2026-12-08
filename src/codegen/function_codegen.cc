@@ -57,13 +57,24 @@ Status CodeGen::Visit(FunctionNode& function_node) {
           llvm::FunctionType::get(llvm_ret_type, llvm::ArrayRef<llvm::Type*>(args_llvm_type_list), false);
 
       llvm::FunctionCallee call_func_callee = ctx_.module.getOrInsertFunction(call_symbol_name, func_type);
-
-      if (function_node.GetReturnType() == ValueType::kVoid) {
-        ctx_.builder.CreateCall(call_func_callee, args_llvm_value_list);
-        value_ = nullptr;
-      } else {
-        value_ = ctx_.builder.CreateCall(call_func_callee, args_llvm_value_list, "call_" + function_node.GetFuncName());
+      auto* callee = llvm::cast<llvm::Function>(call_func_callee.getCallee());
+      const bool is_void = function_node.GetReturnType() == ValueType::kVoid;
+      auto* call = ctx_.builder.CreateCall(call_func_callee, args_llvm_value_list,
+                                           is_void ? "" : "call_" + function_node.GetFuncName());
+      // ABI attributes must agree on the declaration and every call site.
+      for (unsigned i = 0; i < args_type_list.size(); ++i) {
+        const auto attr = GetIntegerArgumentABIExtension(args_type_list[i]);
+        if (attr != llvm::Attribute::None) {
+          callee->addParamAttr(i, attr);
+          call->addParamAttr(i, attr);
+        }
       }
+      const auto ret_attr = GetIntegerReturnABIExtension(ctx_.module, function_node.GetReturnType());
+      if (ret_attr != llvm::Attribute::None) {
+        callee->addRetAttr(ret_attr);
+        call->addRetAttr(ret_attr);
+      }
+      value_ = is_void ? nullptr : call;
     } break;
     default:
       return Status::NotImplemented("[internal] unsupported function type in codegen (compiler bug)");
