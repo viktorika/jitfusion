@@ -2,12 +2,14 @@
  * @Author: victorika
  * @Date: 2025-01-15 14:26:36
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:37:39
+ * @Last Modified time: 2026-12-08 15:25:23
  */
 #include "function_registry.h"
 #include <type_traits>
 #include "function/function_init.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ExecutionEngine/JITSymbol.h"
+#include "llvm/Object/ObjectFile.h"
 #include "status.h"
 #include "type.h"
 
@@ -250,6 +252,39 @@ Status FunctionRegistry::SetCFuncAttr(llvm::Module* m) {
 }
 
 Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit) {
+  return MappingToJIT(jit, [](llvm::StringRef) { return true; });
+}
+
+Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const llvm::Module& module) {
+  return MappingToJIT(jit, [&module](llvm::StringRef name) {
+    const auto* function = module.getFunction(name);
+    return function != nullptr && function->isDeclaration() && !function->use_empty();
+  });
+}
+
+Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const llvm::object::ObjectFile& object) {
+  llvm::StringSet<> undefined_symbols;
+  for (const auto& symbol : object.symbols()) {
+    auto flags = symbol.getFlags();
+    if (!flags) {
+      return Status::RuntimeError("LoadCompiled: failed to read object symbol flags: ",
+                                  llvm::toString(flags.takeError()));
+    }
+    if ((*flags & llvm::object::BasicSymbolRef::SF_Undefined) == 0) {
+      continue;
+    }
+    auto name = symbol.getName();
+    if (!name) {
+      return Status::RuntimeError("LoadCompiled: failed to read object symbol name: ",
+                                  llvm::toString(name.takeError()));
+    }
+    undefined_symbols.insert(*name);
+  }
+  return MappingToJIT(
+      jit, [&undefined_symbols, jit](llvm::StringRef name) { return undefined_symbols.contains(jit->mangle(name)); });
+}
+
+Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const std::function<bool(llvm::StringRef)>& is_required) {
   auto symbols = llvm::orc::SymbolMap();
   llvm::orc::MangleAndInterner mangle(jit->getExecutionSession(), jit->getDataLayout());
   auto& mainjd = jit->getMainJITDylib();
@@ -260,10 +295,18 @@ Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit) {
     if (fc.needs_exec_ctx) {
       continue;
     }
+    auto name = sign.ToString();
+    // Filter before interning so unused names do not stay in the JIT's symbol pool.
+    if (!is_required(name)) {
+      continue;
+    }
     auto function_a_address = llvm::orc::ExecutorAddr::fromPtr(fc.c_func_ptr);
-    symbols.try_emplace(mangle(sign.ToString()), function_a_address, llvm::JITSymbolFlags::Exported);
+    symbols.try_emplace(mangle(name), function_a_address, llvm::JITSymbolFlags::Exported);
   }
-  if (auto err = mainjd.define(absoluteSymbols(symbols))) {
+  if (symbols.empty()) {
+    return Status::OK();
+  }
+  if (auto err = mainjd.define(absoluteSymbols(std::move(symbols)))) {
     return Status::RuntimeError("Failed to define symbol in JIT: ", llvm::toString(std::move(err)));
   }
   return Status::OK();

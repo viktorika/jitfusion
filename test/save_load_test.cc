@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2026-05-07 16:13:43
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-05-07 16:13:43
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-08 15:30:47
  */
 /*
  * End-to-end tests for ExecEngine::SaveCompiled / LoadCompiled.
@@ -18,9 +18,12 @@
  *   5. Negative paths: bad magic, truncated blob, LLVM version mismatch,
  *      missing function on Load side, SaveCompiled after LoadCompiled.
  */
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "batch_exec_engine.h"
 #include "exec_engine.h"
@@ -35,6 +38,9 @@ using namespace jitfusion;
 namespace {
 
 int32_t LoadI32(void* data, int32_t i) { return reinterpret_cast<int32_t*>(data)[i]; }
+int32_t LoadI32WithOffset(void* data, int32_t i) { return LoadI32(data, i) + 100; }
+double LoadF64(void* data) { return *reinterpret_cast<double*>(data); }
+int32_t ValueWithExecCtx(int32_t value, void* exec_ctx) { return exec_ctx != nullptr ? value : -1; }
 
 std::unique_ptr<FunctionRegistry> MakeRegistry() {
   std::unique_ptr<FunctionRegistry> reg;
@@ -47,6 +53,29 @@ std::unique_ptr<FunctionRegistry> MakeRegistryWithLoadI32() {
   FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
   EXPECT_TRUE(reg->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadI32)).ok());
   return reg;
+}
+
+std::unique_ptr<FunctionRegistry> MakeRegistryWithExecCtxValue() {
+  auto reg = MakeRegistry();
+  FunctionSignature sign("ctx_value", {ValueType::kI32}, ValueType::kI32);
+  EXPECT_TRUE(reg->RegisterReadOnlyCFuncWithExecCtx(sign, reinterpret_cast<void*>(ValueWithExecCtx)).ok());
+  return reg;
+}
+
+std::unique_ptr<ExecNode> MakeExecCtxValueCall(bool explicit_ctx) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{42}));
+  if (explicit_ctx) {
+    args.emplace_back(std::make_unique<ExecContextNode>());
+  }
+  return std::make_unique<FunctionNode>("ctx_value", std::move(args));
+}
+
+std::unique_ptr<ExecNode> MakeListCall(std::string name, ConstantListValueType left, ConstantListValueType right) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(left)));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(right)));
+  return std::make_unique<FunctionNode>(std::move(name), std::move(args));
 }
 
 // Build an ExecEngine configured so that SaveCompiled is usable after
@@ -93,8 +122,7 @@ TEST(SaveLoadTest, ScalarConstantRoundTrip) {
 // Purpose: the saved .o contains an undefined reference to "load(...)";
 // LoadCompiled must resolve it from the Load-side registry, not from any
 // address encoded at Save time. We demonstrate this by giving the Load
-// side a freshly-constructed registry (different heap address than the
-// Save side, though pointing to the same C function).
+// side a freshly-constructed registry pointing to a different C function.
 // ---------------------------------------------------------------------------
 TEST(SaveLoadTest, ReadOnlyCFuncResolvesOnLoadSideRegistry) {
   auto reg_save = MakeRegistryWithLoadI32();
@@ -113,13 +141,116 @@ TEST(SaveLoadTest, ReadOnlyCFuncResolvesOnLoadSideRegistry) {
   ASSERT_TRUE(src.SaveCompiled(&blob).ok());
 
   auto reg_load = MakeRegistryWithLoadI32();  // distinct registry instance
+  FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(reg_load->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadI32WithOffset), true).ok());
   ExecEngine dst;
   ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
 
   std::vector<int32_t> input = {10, 20, 30, 40};
   RetType r;
   ASSERT_TRUE(dst.Execute(input.data(), &r).ok());
-  EXPECT_EQ(std::get<int32_t>(r), 30);
+  EXPECT_EQ(std::get<int32_t>(r), 130);
+}
+
+TEST(SaveLoadTest, ImplicitExecContextRoundTrip) {
+  auto reg = MakeRegistryWithExecCtxValue();
+  auto node = MakeExecCtxValueCall(false);
+  ExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  reg.reset();
+  RetType result;
+  ASSERT_TRUE(src.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistryWithExecCtxValue();
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  reg_load.reset();
+  ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+TEST(SaveLoadTest, LegacyExecContextRoundTrip) {
+  auto reg = MakeRegistryWithExecCtxValue();
+  auto node = MakeExecCtxValueCall(true);
+  ExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  RetType result;
+  ASSERT_TRUE(src.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistryWithExecCtxValue();
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+TEST(SaveLoadTest, GroupSumSugarRoundTrip) {
+  auto reg = MakeRegistry();
+  auto node = MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint32_t>{0, 1, 0});
+  ExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  RetType result;
+  ASSERT_TRUE(src.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20}));
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistry();
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20}));
+}
+
+TEST(SaveLoadTest, LookupIndexInternalHelpersRoundTrip) {
+  auto reg = MakeRegistry();
+  auto node = MakeListCall("ListLookupIndex", std::vector<int32_t>{10, 20, 30}, std::vector<int32_t>{30, 10});
+  const std::vector<uint32_t> expected{1, std::numeric_limits<uint32_t>::max(), 0};
+  ExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  RetType result;
+  ASSERT_TRUE(src.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistry();
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+}
+
+TEST(SaveLoadTest, MathLibraryCallRoundTrip) {
+  auto reg = MakeRegistry();
+  FunctionSignature sign("load_f64", {ValueType::kPtr}, ValueType::kF64);
+  ASSERT_TRUE(reg->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadF64)).ok());
+  std::vector<std::unique_ptr<ExecNode>> load_args;
+  load_args.emplace_back(std::make_unique<EntryArgumentNode>());
+  std::vector<std::unique_ptr<ExecNode>> exp_args;
+  exp_args.emplace_back(std::make_unique<FunctionNode>("load_f64", std::move(load_args)));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("exp", std::move(exp_args));
+  ExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(node, reg).ok());
+  double input = 1.25;
+  RetType result;
+  ASSERT_TRUE(src.Execute(&input, &result).ok());
+  EXPECT_DOUBLE_EQ(std::get<double>(result), std::exp(input));
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistry();
+  ASSERT_TRUE(reg_load->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadF64)).ok());
+  ExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.Execute(&input, &result).ok());
+  EXPECT_DOUBLE_EQ(std::get<double>(result), std::exp(input));
 }
 
 // ---------------------------------------------------------------------------
@@ -195,12 +326,12 @@ TEST(SaveLoadTest, BatchCompileRoundTrip) {
   auto reg = MakeRegistry();
   std::vector<std::unique_ptr<ExecNode>> nodes;
   nodes.emplace_back(new ConstantValueNode(static_cast<int32_t>(111)));
-  nodes.emplace_back(new ConstantValueNode(static_cast<double>(2.5)));
+  nodes.emplace_back(new ConstantValueNode(2.5));
   nodes.emplace_back(new ConstantValueNode(std::string("batched")));
 
   BatchExecEngine src(SaveCapableOption());
   ASSERT_TRUE(src.Compile(nodes, reg).ok());
-  ASSERT_EQ(src.GetFunctionCount(), 3u);
+  ASSERT_EQ(src.GetFunctionCount(), 3U);
 
   std::string blob;
   ASSERT_TRUE(src.SaveCompiled(&blob).ok());
@@ -208,7 +339,7 @@ TEST(SaveLoadTest, BatchCompileRoundTrip) {
   BatchExecEngine dst;
   auto reg2 = MakeRegistry();
   ASSERT_TRUE(dst.LoadCompiled(blob, reg2).ok());
-  ASSERT_EQ(dst.GetFunctionCount(), 3u);
+  ASSERT_EQ(dst.GetFunctionCount(), 3U);
   EXPECT_EQ(dst.GetReturnType(0), ValueType::kI32);
   EXPECT_EQ(dst.GetReturnType(1), ValueType::kF64);
   EXPECT_EQ(dst.GetReturnType(2), ValueType::kString);
@@ -220,6 +351,30 @@ TEST(SaveLoadTest, BatchCompileRoundTrip) {
   EXPECT_DOUBLE_EQ(std::get<double>(r), 2.5);
   ASSERT_TRUE(dst.ExecuteAt(2, nullptr, &r).ok());
   EXPECT_EQ(std::get<std::string>(r), "batched");
+}
+
+TEST(SaveLoadTest, BatchFunctionDependenciesRoundTrip) {
+  auto reg = MakeRegistryWithExecCtxValue();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeExecCtxValueCall(false));
+  nodes.emplace_back(MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint32_t>{0, 1, 0}));
+  BatchExecEngine src(SaveCapableOption());
+  ASSERT_TRUE(src.Compile(nodes, reg).ok());
+  std::vector<RetType> results;
+  ASSERT_TRUE(src.ExecuteAll(nullptr, &results).ok());
+  ASSERT_EQ(results.size(), 2U);
+  EXPECT_EQ(std::get<int32_t>(results[0]), 42);
+  EXPECT_EQ(std::get<std::vector<int64_t>>(results[1]), (std::vector<int64_t>{40, 20}));
+
+  std::string blob;
+  ASSERT_TRUE(src.SaveCompiled(&blob).ok());
+  auto reg_load = MakeRegistryWithExecCtxValue();
+  BatchExecEngine dst;
+  ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
+  ASSERT_TRUE(dst.ExecuteAll(nullptr, &results).ok());
+  ASSERT_EQ(results.size(), 2U);
+  EXPECT_EQ(std::get<int32_t>(results[0]), 42);
+  EXPECT_EQ(std::get<std::vector<int64_t>>(results[1]), (std::vector<int64_t>{40, 20}));
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +477,7 @@ TEST(SaveLoadTest, LoadRejectsTamperedLLVMVersion) {
   // The llvm version string lives right after magic(4) + format_version(4).
   // Its length prefix is at offset 8. Mutate one byte of the payload so
   // the stored version no longer matches the runtime's.
-  ASSERT_GT(blob.size(), 20u);
+  ASSERT_GT(blob.size(), 20U);
   // offset 8..11: u32 length. offset 12: first byte of llvm version string.
   // Flip first character of the version string; will cause strict compare
   // to fail.

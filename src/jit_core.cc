@@ -15,6 +15,7 @@
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
 #include "llvm/ExecutionEngine/Orc/ObjectTransformLayer.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Object/ObjectFile.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/DynamicLibrary.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -269,6 +270,7 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
   }
 
   JF_RETURN_NOT_OK(CreateJit());
+  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get(), *owner));
 
   if (option_.enable_save_compiled) {
     jit_->getObjTransformLayer().setTransform(
@@ -316,8 +318,6 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
   if (auto err = jit_->addIRModule(llvm::orc::ThreadSafeModule(std::move(owner), std::move(llvm_context)))) {
     return Status::RuntimeError("Failed to add module to JIT: ", llvm::toString(std::move(err)));
   }
-  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get()));
-
   out_func_ptrs->resize(symbol_names.size());
   for (size_t i = 0; i < symbol_names.size(); ++i) {
     auto off = jit_->lookup(symbol_names[i]);
@@ -339,11 +339,16 @@ Status JitCore::LoadObject(std::string_view object_bytes, const std::vector<std:
 
   auto obj_buf = llvm::MemoryBuffer::getMemBufferCopy(llvm::StringRef(object_bytes.data(), object_bytes.size()),
                                                       "jitfusion.loaded.o");
+  {
+    auto object = llvm::object::ObjectFile::createObjectFile(obj_buf->getMemBufferRef());
+    if (!object) {
+      return Status::RuntimeError("LoadCompiled: failed to parse object file: ", llvm::toString(object.takeError()));
+    }
+    JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get(), **object));
+  }
   if (auto err = jit_->addObjectFile(std::move(obj_buf))) {
     return Status::RuntimeError("LoadCompiled: addObjectFile failed: ", llvm::toString(std::move(err)));
   }
-  JF_RETURN_NOT_OK(func_registry->MappingToJIT(jit_.get()));
-
   out_func_ptrs->resize(symbol_names.size());
   for (size_t i = 0; i < symbol_names.size(); ++i) {
     auto off = jit_->lookup(symbol_names[i]);
