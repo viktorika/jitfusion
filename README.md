@@ -239,7 +239,7 @@ separate output buffer and copy back after execution when needed.
 
 ## Numeric Operation Preconditions
 
-The following scalar operations retain C++-style undefined behavior outside
+The following numeric operations retain C++-style undefined behavior outside
 their valid input ranges. JitFusion does not insert runtime checks for these
 preconditions; callers must validate or constrain inputs before execution.
 This applies both to directly constructed execution nodes and to Athena DSL
@@ -249,7 +249,7 @@ expressions.
 | --- | --- |
 | Integer `abs(x)` | The absolute value must be representable in the return type. `abs(i32)` excludes `INT32_MIN` (`-2147483648`), and `abs(i64)` excludes `INT64_MIN` (`-9223372036854775808`). |
 | Integer `lhs << count` / `lhs >> count` | `0 <= count < N`, where `N` is the bit width of the left operand after integer promotion. `i8`, `u8`, `i16`, and `u16` promote to `i32`, so their counts must be in `0..31`, as for `i32`/`u32`; `i64`/`u64` allow `0..63`. |
-| Floating-point to integer conversion | The input must be finite, and its value after truncation toward zero must be representable in the destination integer type. `NaN`, infinities, and out-of-range truncated values are excluded. |
+| Floating-point to integer conversion (scalar and list) | Each input value must be finite, and its value after truncation toward zero must be representable in the destination integer type. `NaN`, infinities, and out-of-range truncated values are excluded. |
 
 `abs(i8)` and `abs(i16)` return `i32`, so all values of those input types are
 valid, including their signed minima.
@@ -262,11 +262,20 @@ violates the precondition.
 For a floating-point input `x`, let `t = trunc(x)`. Conversion to a signed
 `N`-bit integer requires `-2^(N-1) <= t < 2^(N-1)`; conversion to an unsigned
 `N`-bit integer requires `0 <= t < 2^N`. This applies to scalar
-`CastI8`/`CastU8` through `CastI64`/`CastU64` with floating-point input.
+`CastI8`/`CastU8` through `CastI64`/`CastU64` with floating-point input, and
+to every element of `f32list`/`f64list` passed to `CastI8List`/`CastU8List`
+through `CastI64List`/`CastU64List`.
 For example, `CastI8(127.9)`, `CastI8(-128.9)`, and `CastU8(-0.9)` are valid
 and return `127`, `-128`, and `0`; `CastI8(128.0)`, `CastI8(-129.0)`, and
 `CastU8(-1.0)` violate the precondition. These conversions do not promise
 saturation or wraparound for invalid inputs.
+
+List cast kernels may be auto-vectorized by the C++ compiler. For invalid
+inputs, SIMD and scalar tail paths are not guaranteed to return the same
+result; the observed result may depend on the element's position, list
+length, compiler options, or target architecture. Disabling vectorization
+does not make an invalid conversion defined. These floating-point conversion
+preconditions do not apply to string parsing or integer-to-integer casts.
 
 Violating these preconditions is not guaranteed to produce a compilation
 error or `RuntimeError`; `Compile` and `Execute` may return `OK`. Undefined
