@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:01:48
  * @Last Modified by: victorika
- * @Last Modified time: 2026-02-09 15:05:28
+ * @Last Modified time: 2026-12-09 17:06:28
  */
 #include <algorithm>
 #include <cmath>
@@ -16,6 +16,7 @@
 #endif
 #include "function_init.h"
 #include "function_registry.h"
+#include "numeric_key.h"
 #include "status.h"
 #include "type.h"
 
@@ -62,7 +63,8 @@ inline typename ListType::CElementType Min(ListType a) {
 
 template <typename ListType>
 inline uint32_t CountDistinct(ListType a) {
-  std::unordered_set<typename ListType::CElementType> unique_set(a.data, a.data + a.len);
+  using Key = typename ListType::CElementType;
+  std::unordered_set<Key, NumericKeyHash<Key>, NumericKeyEqual<Key>> unique_set(a.data, a.data + a.len);
   return unique_set.size();
 }
 

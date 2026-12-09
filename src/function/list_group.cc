@@ -21,6 +21,7 @@
 #include "function_registry.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
+#include "numeric_key.h"
 #include "status.h"
 #include "type.h"
 
@@ -35,7 +36,8 @@ U32ListStruct GroupIndex(KList keys, void *exec_context) {
   result.len = keys.len;
   result.data = reinterpret_cast<uint32_t *>(exec_ctx->arena.Allocate(sizeof(uint32_t) * keys.len));
 
-  std::unordered_map<typename KList::CElementType, uint32_t> table;
+  using Key = typename KList::CElementType;
+  std::unordered_map<Key, uint32_t, NumericKeyHash<Key>, NumericKeyEqual<Key>> table;
   table.reserve(keys.len);
   uint32_t next_id = 0;
   for (uint32_t i = 0; i < keys.len; ++i) {

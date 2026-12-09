@@ -441,6 +441,8 @@ Find the minimum value of all the numbers.
 ## CountDistinct
 Find the count of unique elements in the list.
 
+For floating-point lists, all NaNs count as one distinct value, regardless of sign or payload. Positive and negative zero also count as one value. This key equivalence does not change scalar `==` or `!=`.
+
     u32 CountDistinct(u8list)
     u32 CountDistinct(i8list)
     u32 CountDistinct(u16list)
@@ -501,6 +503,8 @@ For floating-point lists satisfying this input requirement, returns NaN if any i
 ## GroupIndex
 Assign each element in `keys` a dense group id in first-appearance order, starting from 0. Duplicate keys get the same id, so the resulting `u32list` has the same length as `keys` and is the shared input of every other `Group*` function below.
 
+For floating-point keys, all NaNs belong to one group, regardless of sign or payload. Positive and negative zero also share a group. This key equivalence does not change scalar `==` or `!=`.
+
     u32list GroupIndex(u8list keys)
     u32list GroupIndex(i8list keys)
     u32list GroupIndex(u16list keys)
@@ -520,6 +524,8 @@ Return the number of distinct groups encoded in a `group_index` produced by `Gro
 
 ## GroupKeys
 Return the distinct keys in first-appearance order, one per group. The output length equals the number of distinct groups. `keys` and `group_index` must have the same length; `group_index` is typically the result of `GroupIndex(keys)`.
+
+When paired with `GroupIndex(keys)`, the first key in each group is preserved, including the first NaN's payload and the sign of the first zero.
 
     u8list     GroupKeys(u8list keys, u32list group_index)
     i8list     GroupKeys(i8list keys, u32list group_index)
@@ -609,6 +615,8 @@ Get the element at the specified index from the list. Returns the default value 
 
 ## Unique
 Remove duplicate elements from the list while preserving the original order. Returns a new list containing only the first occurrence of each element.
+
+For floating-point lists, all NaNs are one key, regardless of sign or payload; only the first NaN is retained. Positive and negative zero are also one key, and the sign of the first zero is preserved. This key equivalence does not change scalar `==` or `!=`.
 
     u8list     Unique(u8list src)
     u16list    Unique(u16list src)
@@ -1419,6 +1427,8 @@ Given two lists `a` and `b` of the same element type, for each element in `a` re
 
 The output length always equals `a.len`.
 
+For floating-point keys, a NaN matches the first NaN in `b`, regardless of sign or payload. Positive and negative zero also match each other. Infinities match normally. This key equivalence does not change scalar `==` or `!=`; `Find` and `in` retain ordinary floating-point equality and do not match NaNs.
+
     u32list ListLookupIndex(u8list  a, u8list  b)
     u32list ListLookupIndex(i8list  a, i8list  b)
     u32list ListLookupIndex(u16list a, u16list b)
@@ -1432,7 +1442,7 @@ The output length always equals `a.len`.
     u32list ListLookupIndex(stringlist a, stringlist b)
 
 ## Find
-Return the index of the first occurrence of `value` in the list. Returns `u32max` (`std::numeric_limits<uint32_t>::max()`) when the value is not found. This is the scalar counterpart of `ListLookupIndex` and composes naturally with `GetAt`: `GetAt(values, Find(keys, k))` performs a scalar join (miss falls through to `GetAt`'s out-of-bounds default of zero/empty).
+Return the index of the first occurrence of `value` in the list. Returns `u32max` (`std::numeric_limits<uint32_t>::max()`) when the value is not found. Unlike the hash-key equivalence of `ListLookupIndex`, floating-point `Find` uses ordinary equality, so NaN never matches. It composes naturally with `GetAt`: `GetAt(values, Find(keys, k))` performs a scalar join (miss falls through to `GetAt`'s out-of-bounds default of zero/empty).
 
     u32 Find(u8list     a, u8     value)
     u32 Find(i8list     a, i8     value)

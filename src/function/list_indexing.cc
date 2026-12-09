@@ -14,6 +14,7 @@
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
+#include "numeric_key.h"
 #include "status.h"
 #include "type.h"
 
@@ -24,7 +25,9 @@ namespace {
 constexpr uint32_t kLookupMiss = std::numeric_limits<uint32_t>::max();
 
 template <typename KList>
-using IntLookupTable = std::unordered_map<typename KList::CElementType, uint32_t>;
+using IntLookupTable =
+    std::unordered_map<typename KList::CElementType, uint32_t, NumericKeyHash<typename KList::CElementType>,
+                       NumericKeyEqual<typename KList::CElementType>>;
 using StringLookupTable = std::unordered_map<std::string_view, uint32_t>;
 
 template <typename KList>

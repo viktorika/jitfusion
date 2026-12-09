@@ -19,6 +19,7 @@
 #include "ir_codegen_context.h"
 #include "llvm/IR/Value.h"
 #include "murmurhash3.h"
+#include "numeric_key.h"
 #include "status.h"
 #include "type.h"
 
@@ -189,7 +190,8 @@ ListType Unique(ListType a, void *exec_context) {
   ListType result;
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate(a.len * sizeof(typename ListType::CElementType)));
-  std::unordered_set<typename ListType::CElementType> seen;
+  using Key = typename ListType::CElementType;
+  std::unordered_set<Key, NumericKeyHash<Key>, NumericKeyEqual<Key>> seen;
   seen.reserve(a.len);
   uint32_t idx = 0;
   for (uint32_t i = 0; i < a.len; ++i) {
