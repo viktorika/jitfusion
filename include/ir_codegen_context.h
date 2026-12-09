@@ -2,19 +2,16 @@
  * @Author: victorika
  * @Date: 2026-12-09 11:36:09
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-09 12:25:52
+ * @Last Modified time: 2026-12-09 15:07:53
  */
 #pragma once
 
-#include <map>
 #include <memory>
-#include <string>
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "type.h"
 
 namespace jitfusion {
 
@@ -35,14 +32,17 @@ struct LLVMStructType {
   llvm::StructType *stringlist_type;
 };
 
-// Codegen state for one entry function. Cached constants belong to its LLVM module.
+// Codegen state for one entry function. Emitted constants belong to its LLVM module.
 struct IRCodeGenContext {
   IRCodeGenContext(llvm::LLVMContext &context, llvm::Module &module, llvm::IRBuilder<> &builder,
                    llvm::Function *entry_function, LLVMStructType complex_type,
-                   const std::unique_ptr<FunctionRegistry> &function_registry);
-
-  llvm::Value *GetOrCreateConstantList(const ConstantListValueType &list);
-  llvm::Constant *GetOrCreateStringPayload(const std::string &value);
+                   const std::unique_ptr<FunctionRegistry> &function_registry)
+      : context(context),
+        module(module),
+        builder(builder),
+        entry_function(entry_function),
+        complex_type(complex_type),
+        function_registry(function_registry) {}
 
   llvm::LLVMContext &context;
   llvm::Module &module;
@@ -50,13 +50,6 @@ struct IRCodeGenContext {
   llvm::Function *entry_function;
   LLVMStructType complex_type;
   const std::unique_ptr<FunctionRegistry> &function_registry;
-
-  struct ConstantListValueLess {
-    bool operator()(const ConstantListValueType &left, const ConstantListValueType &right) const;
-  };
-
-  std::map<ConstantListValueType, llvm::Value *, ConstantListValueLess> const_list_cache_;
-  std::map<std::string, llvm::Constant *> const_string_cache_;
 };
 
 }  // namespace jitfusion

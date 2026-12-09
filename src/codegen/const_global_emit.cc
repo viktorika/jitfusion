@@ -64,7 +64,7 @@ struct MakeListVisitor {
     std::vector<llvm::Constant *> elems;
     elems.reserve(list.size());
     for (const auto &s : list) {
-      llvm::Constant *payload_ptr = ctx_.GetOrCreateStringPayload(s);
+      llvm::Constant *payload_ptr = EmitStringPayloadGlobal(ctx_, s);
       elems.emplace_back(BuildPtrLenStructConstant(ctx_, elem_struct_ty, payload_ptr, static_cast<uint32_t>(s.size())));
     }
     auto *arr_ty = llvm::ArrayType::get(elem_struct_ty, elems.size());
