@@ -1297,6 +1297,22 @@ MurmurHash3_x86_32 algorithm
 ## ListCast
 List Type Conversion Functions. Cast a list from one element type to another.
 
+Floating-point to integer list casts truncate each element toward zero.
+Every input element must be finite, and its truncated value must fit the
+destination integer type. For example, `CastI8List([127.9, -128.9])` returns
+`[127, -128]`, and `CastU8List([-0.9])` returns `[0]`.
+
+`NaN`, infinities, or an out-of-range truncated value have undefined behavior,
+as in C++, without runtime range checks or a guaranteed `RuntimeError`;
+`Compile` and `Execute` may return `OK`. No saturation or wraparound result
+is promised. Compiler-generated SIMD and scalar tail paths may produce
+different results for invalid inputs, depending on element position, list
+length, compiler options, or target architecture. Disabling vectorization
+does not make an invalid conversion defined. See
+[Numeric Operation Preconditions](../README.md#numeric-operation-preconditions).
+These constraints apply to `f32list`/`f64list` input passed to integer list
+casts, not string parsing or integer-to-integer conversion.
+
 Numeric/String list to numeric list conversion:
 
     u8list  CastU8List(i8list src)
