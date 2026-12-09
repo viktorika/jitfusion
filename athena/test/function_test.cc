@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-09 10:08:01
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -16,6 +16,46 @@ using athena::ValueType;
 using test::LoadF32;
 using test::LoadI32;
 using test::LoadU32;
+
+namespace {
+
+void CheckNarrowLookup(const char* type, uint32_t input, int32_t expected_value) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kU32),
+                                  reinterpret_cast<void*>(LoadU32))
+          .ok());
+  const std::string narrow = "Cast" + std::string(type) + "(load(entry_arg, 0))";
+  const std::string list = "Cast" + std::string(type) + "List([" + std::to_string(expected_value) + "])";
+  auto code_1 = narrow + " in " + list + ";Find(" + list + ", " + narrow + ") == 0u32;";
+  auto code_2 = "FindSorted(" + list + ", " + narrow + ") == 0u32;";
+  for (const auto& code : {code_1, code_2}) {
+    SCOPED_TRACE(code);
+    AthenaExpression expression;
+    auto status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(expression.Execute(&input, &result).ok());
+    EXPECT_EQ(std::get<uint8_t>(result), 1);
+    uint32_t miss = 0;
+    ASSERT_TRUE(expression.Execute(&miss, &result).ok());
+    EXPECT_EQ(std::get<uint8_t>(result), 0);
+  }
+}
+
+}  // namespace
+
+TEST(FunctionTest, NarrowUnsignedLookupArgumentsAreZeroExtended) {
+  ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("U8", 511, 255));
+  ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("U16", 131071, 65535));
+}
+
+TEST(FunctionTest, NarrowSignedLookupArgumentsAreSignExtended) {
+  ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("I8", 255, -1));
+  ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("I16", 65535, -1));
+}
 
 TEST(FunctionTest, Test1) {
   AthenaExpression athena;

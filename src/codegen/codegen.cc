@@ -1,14 +1,39 @@
 /*
  * @Author: victorika
  * @Date: 2025-01-20 14:47:10
- * @Last Modified by: viktorika
- * @Last Modified time: 2025-01-28 21:52:50
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-08 19:37:44
  */
 #include "codegen.h"
 #include <type.h>
 #include "exec_node.h"
+#include "llvm/TargetParser/Triple.h"
 
 namespace jitfusion {
+
+llvm::Attribute::AttrKind CodeGen::GetIntegerArgumentABIExtension(ValueType type) {
+  if (type != ValueType::kU8 && type != ValueType::kI8 && type != ValueType::kU16 && type != ValueType::kI16) {
+    return llvm::Attribute::None;
+  }
+  // We control outgoing arguments and can provide the extension on every target.
+  return TypeHelper::IsSignedType(type) ? llvm::Attribute::SExt : llvm::Attribute::ZExt;
+}
+
+llvm::Attribute::AttrKind CodeGen::GetIntegerReturnABIExtension(const llvm::Module &module, ValueType type) {
+  const auto attr = GetIntegerArgumentABIExtension(type);
+  if (attr == llvm::Attribute::None) {
+    return attr;
+  }
+  const llvm::Triple target(module.getTargetTriple());
+  // Only trust return extension guaranteed by the C ABI, not by the caller.
+  // Generic AArch64 and Windows x64 do not promise extension.
+  const bool linux_extend = target.isOSLinux() && (target.isRISCV() || target.isPPC() || target.isMIPS() ||
+                                                   target.getArch() == llvm::Triple::systemz);
+  const bool extend = target.getArch() == llvm::Triple::x86 ||
+                      (target.getArch() == llvm::Triple::x86_64 && !target.isOSWindows()) || target.isARM() ||
+                      target.isThumb() || (target.isAArch64() && target.isOSDarwin()) || linux_extend;
+  return extend ? attr : llvm::Attribute::None;
+}
 
 Status CodeGen::GetValue(ExecNode *node, llvm::Value **ret_value) {
   JF_RETURN_NOT_OK(node->Accept(this));

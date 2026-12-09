@@ -24,6 +24,7 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/TargetParser/Host.h"
 #include "validator.h"
 
 namespace jitfusion {
@@ -186,6 +187,10 @@ Status BuildEntryFunction(llvm::LLVMContext& llvm_context, std::unique_ptr<llvm:
   }
 
   auto* entry_function = llvm::cast<llvm::Function>(entry_func_callee.getCallee());
+  const auto ret_attr = CodeGen::GetIntegerReturnABIExtension(*owner, ret_type);
+  if (ret_attr != llvm::Attribute::None) {
+    entry_function->addRetAttr(ret_attr);
+  }
   llvm::BasicBlock* entry_bb = llvm::BasicBlock::Create(llvm_context, "entryBB", entry_function);
   llvm::IRBuilder<> builder(entry_bb);
   std::unique_ptr<IRCodeGenContext> codegen_ctx = std::make_unique<IRCodeGenContext>(
@@ -250,6 +255,7 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
 
   auto llvm_context = std::make_unique<llvm::LLVMContext>();
   auto owner = std::make_unique<llvm::Module>("module", *llvm_context);
+  owner->setTargetTriple(llvm::sys::getProcessTriple());
   LLVMStructType llvm_struct_type = CreateLLVMStructType(*llvm_context);
 
   out_ret_types->resize(nodes.size());

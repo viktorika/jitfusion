@@ -6,9 +6,9 @@
  */
 #pragma once
 
-#include <string>
 #include "exec_node.h"
 #include "function_registry.h"
+#include "llvm/IR/Attributes.h"
 #include "scope_stack.h"
 #include "type.h"
 
@@ -36,6 +36,8 @@ class CodeGen : public Visitor {
 
   static Status NumericTypeConvert(IRCodeGenContext &ctx, ValueType from, ValueType to, llvm::Value **value);
   static Status ValueTypeToLLVMType(IRCodeGenContext &ctx, ValueType value_type, llvm::Type **llvm_type);
+  static llvm::Attribute::AttrKind GetIntegerArgumentABIExtension(ValueType type);
+  static llvm::Attribute::AttrKind GetIntegerReturnABIExtension(const llvm::Module &module, ValueType type);
 
  private:
   Status SolveBinaryOpNumericType(BinaryOPNode &binary_node, llvm::Value *lhs_value, llvm::Value *rhs_value);
