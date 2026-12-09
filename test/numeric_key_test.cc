@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-09 17:09:09
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-09 17:09:09
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-09 17:16:31
  */
 #include <cstdint>
 #include <cstring>
@@ -163,11 +163,11 @@ TYPED_TEST(NumericKeyTest, ScalarNaNEqualityIsUnchanged) {
   auto equal = std::make_unique<BinaryOPNode>(BinaryOPType::kEqual, std::make_unique<ConstantValueNode>(nan),
                                               std::make_unique<ConstantValueNode>(nan));
   ASSERT_NO_FATAL_FAILURE(this->Run(std::move(equal), &result));
-  EXPECT_EQ(std::get<uint8_t>(result), 0u);
+  EXPECT_EQ(std::get<uint8_t>(result), 0U);
   auto not_equal = std::make_unique<BinaryOPNode>(BinaryOPType::kNotEqual, std::make_unique<ConstantValueNode>(nan),
                                                   std::make_unique<ConstantValueNode>(nan));
   ASSERT_NO_FATAL_FAILURE(this->Run(std::move(not_equal), &result));
-  EXPECT_EQ(std::get<uint8_t>(result), 1u);
+  EXPECT_EQ(std::get<uint8_t>(result), 1U);
 }
 
 TYPED_TEST(NumericKeyTest, FindStillDoesNotMatchNaN) {
