@@ -6,78 +6,45 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <functional>
-#include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
-#include "llvm/ExecutionEngine/Orc/LLJIT.h"
-#include "llvm/IR/Attributes.h"
-#include "llvm/IR/BasicBlock.h"
-#include "llvm/IR/DerivedTypes.h"
-#include "llvm/IR/Function.h"
-#include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/LLVMContext.h"
-#include "llvm/IR/Module.h"
-#include "llvm/IR/Type.h"
-#include "llvm/IR/Verifier.h"
-#include "llvm/Object/ObjectFile.h"
 #include "status.h"
 #include "type.h"
+
+namespace llvm {
+class Function;
+class Module;
+class StringRef;
+class Type;
+class Value;
+namespace object {
+class ObjectFile;
+}
+namespace orc {
+class LLJIT;
+}
+}  // namespace llvm
 
 namespace jitfusion {
 
 class FunctionSignature;
 class FunctionRegistry;
 class FunctionRegistryFactory;
+struct IRCodeGenContext;
 
 enum class FunctionType : uint8_t {
   kLLVMIntrinicFunc = 1,
   kCFunc = 2,
 };
 
-struct LLVMStructType {
-  llvm::StructType *string_type;
-  llvm::StructType *u8list_type;
-  llvm::StructType *u16list_type;
-  llvm::StructType *u32list_type;
-  llvm::StructType *u64list_type;
-  llvm::StructType *i8list_type;
-  llvm::StructType *i16list_type;
-  llvm::StructType *i32list_type;
-  llvm::StructType *i64list_type;
-  llvm::StructType *f32list_type;
-  llvm::StructType *f64list_type;
-  llvm::StructType *stringlist_type;
-};
-
 constexpr const char *kCommutative = "commutative";
 
-struct ConstantListValueLess {
-  bool operator()(const ConstantListValueType &left, const ConstantListValueType &right) const;
-};
-
-struct IRCodeGenContext {
-  IRCodeGenContext(llvm::LLVMContext &context, llvm::Module &module, llvm::IRBuilder<> &builder,
-                   llvm::Function *entry_function, LLVMStructType complex_type,
-                   const std::unique_ptr<FunctionRegistry> &function_registry)
-      : context(context),
-        module(module),
-        builder(builder),
-        entry_function(entry_function),
-        complex_type(complex_type),
-        function_registry(function_registry) {}
-
-  llvm::LLVMContext &context;
-  llvm::Module &module;
-  llvm::IRBuilder<> &builder;
-  llvm::Function *entry_function;
-  LLVMStructType complex_type;
-  std::map<ConstantListValueType, llvm::Value *, ConstantListValueLess> const_list_cache;
-  std::map<std::string, llvm::Constant *> const_string_cache;
-  const std::unique_ptr<FunctionRegistry> &function_registry;
-};
-
+// Include ir_codegen_context.h to access the context in custom codegen callbacks.
 using CodeGenFunc = std::function<llvm::Value *(const FunctionSignature &, const std::vector<llvm::Type *> &,
                                                 const std::vector<llvm::Value *> &, IRCodeGenContext &)>;
 

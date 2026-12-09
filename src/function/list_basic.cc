@@ -16,6 +16,7 @@
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
+#include "ir_codegen_context.h"
 #include "llvm/IR/Value.h"
 #include "murmurhash3.h"
 #include "status.h"

@@ -31,6 +31,7 @@
 #include "exec_node.h"
 #include "function_registry.h"
 #include "gtest/gtest.h"
+#include "ir_codegen_context.h"
 #include "status.h"
 #include "type.h"
 

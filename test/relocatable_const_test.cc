@@ -32,6 +32,7 @@
 #include "exec_node.h"
 #include "function_registry.h"
 #include "gtest/gtest.h"
+#include "ir_codegen_context.h"
 #include "type.h"
 
 using namespace jitfusion;
@@ -206,4 +207,52 @@ TEST(RelocatableConstTest, DuplicateLiteralIsDeduped) {
   auto end = std::sregex_iterator();
   const auto count = std::distance(begin, end);
   EXPECT_EQ(count, 1) << "Expected exactly 1 occurrence of the payload literal in IR, got " << count << ":\n" << ir;
+}
+
+TEST(RelocatableConstTest, CustomCodegenConstantList) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const ConstantListValueType values = std::vector<int32_t>{1, -2, 3};
+  auto codegen = [&values](const FunctionSignature&, const std::vector<llvm::Type*>&, const std::vector<llvm::Value*>&,
+                           IRCodeGenContext& ctx) {
+    auto* value = ctx.GetOrCreateConstantList(values);
+    EXPECT_EQ(ctx.GetOrCreateConstantList(values), value);
+    return value;
+  };
+  ASSERT_TRUE(
+      registry->RegisterLLVMIntrinicFunc(FunctionSignature("constant_list", {}, ValueType::kI32List), codegen).ok());
+  std::unique_ptr<ExecNode> node =
+      std::make_unique<FunctionNode>("constant_list", std::vector<std::unique_ptr<ExecNode>>{});
+  ExecEngine engine(DumpIROpt());
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), std::get<std::vector<int32_t>>(values));
+  EXPECT_TRUE(HasPrivateConstantGlobal(std::string(engine.GetIRCode())));
+  EXPECT_FALSE(HasNonzeroInttoptr(std::string(engine.GetIRCode())));
+}
+
+TEST(RelocatableConstTest, CustomCodegenStringPayload) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const std::string literal("custom\0payload", 14);
+  auto codegen = [&literal](const FunctionSignature&, const std::vector<llvm::Type*>&, const std::vector<llvm::Value*>&,
+                            IRCodeGenContext& ctx) {
+    auto* payload = ctx.GetOrCreateStringPayload(literal);
+    EXPECT_EQ(ctx.GetOrCreateStringPayload(literal), payload);
+    EXPECT_TRUE(llvm::isa<llvm::ConstantPointerNull>(ctx.GetOrCreateStringPayload("")));
+    auto* length = llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx.context), literal.size());
+    return llvm::ConstantStruct::get(ctx.complex_type.string_type, {payload, length});
+  };
+  ASSERT_TRUE(
+      registry->RegisterLLVMIntrinicFunc(FunctionSignature("constant_string", {}, ValueType::kString), codegen).ok());
+  std::unique_ptr<ExecNode> node =
+      std::make_unique<FunctionNode>("constant_string", std::vector<std::unique_ptr<ExecNode>>{});
+  ExecEngine engine(DumpIROpt());
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::string>(result), literal);
+  EXPECT_TRUE(HasPrivateConstantGlobal(std::string(engine.GetIRCode())));
+  EXPECT_FALSE(HasNonzeroInttoptr(std::string(engine.GetIRCode())));
 }

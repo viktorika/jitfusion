@@ -8,6 +8,7 @@
 
 #include "exec_node.h"
 #include "function_registry.h"
+#include "ir_codegen_context.h"
 #include "llvm/IR/Attributes.h"
 #include "scope_stack.h"
 #include "type.h"
