@@ -5,11 +5,12 @@
  * @Last Modified time: 2026-05-07 14:26:54
  */
 #include "codegen.h"
+#include "codegen/const_global_emit.h"
 
 namespace jitfusion {
 
 Status CodeGen::Visit(ConstantListValueNode &list_node) {
-  value_ = ctx_.GetOrCreateConstantList(list_node.GetValList());
+  value_ = EmitConstantList(ctx_, list_node.GetValList());
   return Status::OK();
 }
 
