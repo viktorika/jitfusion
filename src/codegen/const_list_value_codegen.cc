@@ -4,12 +4,48 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-07 14:26:54
  */
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
 #include "codegen.h"
 #include "codegen/const_global_emit.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 
 namespace jitfusion {
+
+namespace {
+
+template <typename T>
+auto FloatingBits(const T &value) {
+  std::conditional_t<std::is_same_v<T, float>, uint32_t, uint64_t> bits;
+  static_assert(sizeof(bits) == sizeof(value));
+  std::memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+}  // namespace
+
+bool ConstantListValueLess::operator()(const ConstantListValueType &left, const ConstantListValueType &right) const {
+  if (left.index() != right.index()) {
+    return left.index() < right.index();
+  }
+  return std::visit(
+      [&right](const auto &left_list) {
+        using List = std::decay_t<decltype(left_list)>;
+        const auto &right_list = std::get<List>(right);
+        if constexpr (std::is_floating_point_v<typename List::value_type>) {
+          // Cache identity must distinguish signed zeros and NaN payloads.
+          return std::lexicographical_compare(
+              left_list.begin(), left_list.end(), right_list.begin(), right_list.end(),
+              [](const auto &a, const auto &b) { return FloatingBits(a) < FloatingBits(b); });
+        } else {
+          return left_list < right_list;
+        }
+      },
+      left);
+}
 
 struct MakeListVisitor {
   explicit MakeListVisitor(IRCodeGenContext &ctx) : ctx_(ctx) {}
