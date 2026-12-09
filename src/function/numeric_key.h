@@ -22,6 +22,6 @@ template <typename T>
 using NumericKeyHash = std::conditional_t<std::is_floating_point_v<T>, FloatingKeyHash<T>, std::hash<T>>;
 
 template <typename T>
-using NumericKeyEqual = std::conditional_t<std::is_floating_point_v<T>, FloatingKeyEqual<T>, std::equal_to<T>>;
+using NumericKeyEqual = std::conditional_t<std::is_floating_point_v<T>, FloatingKeyEqual<T>, std::equal_to<>>;
 
 }  // namespace jitfusion
