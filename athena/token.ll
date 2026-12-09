@@ -1,13 +1,14 @@
 %{
 #include <charconv>
-#include <cmath>
 #include <iostream>
 #include <limits>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ConvertUTF.h"
+#include "llvm/Support/Error.h"
 #include "parser.hh"
 #include <cerrno>
 #include <cstdlib>
@@ -40,27 +41,23 @@ athena::Parser::symbol_type MakeDefaultIntegerToken(const char* text, size_t len
 template <typename T>
 T ParseFloatingLiteral(const char* text, size_t length, size_t suffix_length, const athena::location& loc) {
   const std::string literal(text, length);
-  const std::string digits = literal.substr(0, length - suffix_length);
   const char* type = std::is_same_v<T, float> ? "f32" : "f64";
-  try {
-    size_t parsed = 0;
-    T value;
-    if constexpr (std::is_same_v<T, float>) {
-      value = std::stof(digits, &parsed);
-    } else {
-      value = std::stod(digits, &parsed);
-    }
-    if (parsed != digits.size()) {
-      throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
-    }
-    if (!std::isfinite(value)) {
-      throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
-    }
-    return value;
-  } catch (const std::invalid_argument&) {
+  const auto& semantics = std::is_same_v<T, float> ? llvm::APFloat::IEEEsingle() : llvm::APFloat::IEEEdouble();
+  llvm::APFloat value(semantics);
+  auto parsed = value.convertFromString(llvm::StringRef(text, length - suffix_length),
+                                        llvm::APFloat::rmNearestTiesToEven);
+  if (!parsed) {
+    llvm::consumeError(parsed.takeError());
     throw athena::Parser::syntax_error(loc, "invalid floating-point literal '" + literal + "'");
-  } catch (const std::out_of_range&) {
+  }
+  // Nonzero subnormals are valid even when conversion reports underflow.
+  if (!value.isFinite() || ((*parsed & llvm::APFloat::opUnderflow) != 0 && value.isZero())) {
     throw athena::Parser::syntax_error(loc, "floating-point literal '" + literal + "' is out of range for " + type);
+  }
+  if constexpr (std::is_same_v<T, float>) {
+    return value.convertToFloat();
+  } else {
+    return value.convertToDouble();
   }
 }
 
