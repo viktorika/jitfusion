@@ -550,6 +550,8 @@ Per-group sum of `values`. The output has one entry per distinct group, in the s
 ## GroupMax
 Per-group maximum of `values`. Output type matches the input element type (no promotion, same rule as the ungrouped `Max`). `values.len` must equal `group_index.len`.
 
+For floating-point values, a group returns NaN if any of its elements is NaN, regardless of element order. Infinities participate in comparisons normally and are not clamped to finite values. An empty input returns an empty list.
+
     u8list  GroupMax(u8list values, u32list group_index)
     i8list  GroupMax(i8list values, u32list group_index)
     u16list GroupMax(u16list values, u32list group_index)
@@ -563,6 +565,8 @@ Per-group maximum of `values`. Output type matches the input element type (no pr
 
 ## GroupMin
 Per-group minimum of `values`. Output type matches the input element type (no promotion, same rule as the ungrouped `Min`). `values.len` must equal `group_index.len`.
+
+For floating-point values, a group returns NaN if any of its elements is NaN, regardless of element order. Infinities participate in comparisons normally and are not clamped to finite values. An empty input returns an empty list.
 
     u8list  GroupMin(u8list values, u32list group_index)
     i8list  GroupMin(i8list values, u32list group_index)

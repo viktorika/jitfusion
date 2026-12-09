@@ -2,14 +2,16 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:32:30
+ * @Last Modified time: 2026-12-09 16:27:11
  */
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -129,10 +131,20 @@ VList GroupMax(VList values, U32ListStruct group_index, uint32_t distinct, void 
   VList result;
   result.len = distinct;
   result.data = reinterpret_cast<V *>(exec_ctx->arena.Allocate(sizeof(V) * distinct));
-  V seed = std::numeric_limits<V>::lowest();
-  std::fill_n(result.data, distinct, seed);
+  constexpr V kSeed =
+      std::is_floating_point_v<V> ? -std::numeric_limits<V>::infinity() : std::numeric_limits<V>::lowest();
+  std::fill_n(result.data, distinct, kSeed);
   for (uint32_t i = 0; i < values.len; ++i) {
-    result.data[group_index.data[i]] = std::max(result.data[group_index.data[i]], values.data[i]);
+    auto &current = result.data[group_index.data[i]];
+    const V value = values.data[i];
+    if constexpr (std::is_floating_point_v<V>) {
+      if (std::isnan(value)) {
+        current = value;
+        continue;
+      }
+    }
+    // Keeping current first preserves a NaN from an earlier element.
+    current = std::max(current, value);
   }
   return result;
 }
@@ -149,10 +161,19 @@ VList GroupMin(VList values, U32ListStruct group_index, uint32_t distinct, void 
   VList result;
   result.len = distinct;
   result.data = reinterpret_cast<V *>(exec_ctx->arena.Allocate(sizeof(V) * distinct));
-  V seed = std::numeric_limits<V>::max();
-  std::fill_n(result.data, distinct, seed);
+  constexpr V kSeed = std::is_floating_point_v<V> ? std::numeric_limits<V>::infinity() : std::numeric_limits<V>::max();
+  std::fill_n(result.data, distinct, kSeed);
   for (uint32_t i = 0; i < values.len; ++i) {
-    result.data[group_index.data[i]] = std::min(result.data[group_index.data[i]], values.data[i]);
+    auto &current = result.data[group_index.data[i]];
+    const V value = values.data[i];
+    if constexpr (std::is_floating_point_v<V>) {
+      if (std::isnan(value)) {
+        current = value;
+        continue;
+      }
+    }
+    // Keeping current first preserves a NaN from an earlier element.
+    current = std::min(current, value);
   }
   return result;
 }

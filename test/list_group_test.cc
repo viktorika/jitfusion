@@ -2,9 +2,11 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:37:04
+ * @Last Modified time: 2026-12-09 16:27:37
  */
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -1112,6 +1114,73 @@ TEST(ListGroupTest, GroupMaxMinConsistency) {
     EXPECT_GE(maxes[i], mins[i]);
   }
 }
+
+namespace {
+
+template <typename T>
+void CheckGroupExtremaResult(const std::vector<T> &actual, const std::vector<T> &expected) {
+  ASSERT_EQ(actual.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    SCOPED_TRACE(i);
+    if (std::isnan(expected[i])) {
+      EXPECT_TRUE(std::isnan(actual[i]));
+    } else {
+      EXPECT_EQ(actual[i], expected[i]);
+    }
+  }
+}
+
+template <typename T>
+void CheckGroupExtremaCase(const char *func_name, bool kernel, const std::vector<T> &values,
+                           const std::vector<int32_t> &keys, const std::vector<T> &expected) {
+  SCOPED_TRACE(func_name);
+  auto values_node = std::unique_ptr<ExecNode>(new ConstantListValueNode(values));
+  auto keys_node = std::unique_ptr<ExecNode>(new ConstantListValueNode(keys));
+  auto expr = kernel ? MakeGroupAggKernelCall(func_name, std::move(values_node), std::move(keys_node))
+                     : MakeGroupAggSugarCall(func_name, std::move(values_node), std::move(keys_node));
+  RetType result;
+  auto st = RunGroupAgg(std::move(expr), &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  CheckGroupExtremaResult(std::get<std::vector<T>>(result), expected);
+}
+
+template <typename T>
+void CheckGroupExtremaNaNPropagation(bool kernel) {
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const T inf = std::numeric_limits<T>::infinity();
+  // Interleave NaN-first, NaN-last, all-NaN, finite, and NaN-with-infinity groups.
+  const std::vector<int32_t> keys = {10, 20, 30, 40, 50, 10, 20, 30, 40, 50, 10};
+  const std::vector<T> values = {nan, T(5), nan, T(3), -inf, T(5), nan, nan, T(-2), nan, inf};
+  ASSERT_NO_FATAL_FAILURE(CheckGroupExtremaCase<T>("GroupMax", kernel, values, keys, {nan, nan, nan, T(3), nan}));
+  ASSERT_NO_FATAL_FAILURE(CheckGroupExtremaCase<T>("GroupMin", kernel, values, keys, {nan, nan, nan, T(-2), nan}));
+}
+
+template <typename T>
+void CheckGroupExtremaInfinities(bool kernel) {
+  const T inf = std::numeric_limits<T>::infinity();
+  const T lowest = std::numeric_limits<T>::lowest();
+  const T highest = std::numeric_limits<T>::max();
+  const std::vector<int32_t> keys = {10, 20, 30, 40, 50, 10, 20, 30, 40, 50, 30};
+  const std::vector<T> values = {-inf, inf, -inf, -inf, inf, -inf, inf, T(5), lowest, highest, inf};
+  ASSERT_NO_FATAL_FAILURE(CheckGroupExtremaCase<T>("GroupMax", kernel, values, keys, {-inf, inf, inf, lowest, inf}));
+  ASSERT_NO_FATAL_FAILURE(CheckGroupExtremaCase<T>("GroupMin", kernel, values, keys, {-inf, inf, -inf, -inf, highest}));
+}
+
+template <typename T>
+class GroupExtremaFloatingTest : public ::testing::Test {};
+
+using GroupExtremaFloatingTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(GroupExtremaFloatingTest, GroupExtremaFloatingTypes);
+
+TYPED_TEST(GroupExtremaFloatingTest, SugarPropagatesNaN) { CheckGroupExtremaNaNPropagation<TypeParam>(false); }
+
+TYPED_TEST(GroupExtremaFloatingTest, KernelPropagatesNaN) { CheckGroupExtremaNaNPropagation<TypeParam>(true); }
+
+TYPED_TEST(GroupExtremaFloatingTest, SugarPreservesInfinities) { CheckGroupExtremaInfinities<TypeParam>(false); }
+
+TYPED_TEST(GroupExtremaFloatingTest, KernelPreservesInfinities) { CheckGroupExtremaInfinities<TypeParam>(true); }
+
+}  // namespace
 
 // ---- GroupMax/GroupMin error paths -----------------------------------------
 
