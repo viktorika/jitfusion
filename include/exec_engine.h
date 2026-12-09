@@ -55,6 +55,20 @@ class ExecEngine {
   // void*    overloads: for entries with a void return type; data is
   //                     written by the user store function rather than
   //                     returned. `result` is forwarded to that store.
+  //
+  // Memory-access contract (also applies after LoadCompiled):
+  // - Input-side callbacks/codegen must not modify input memory. Bytes read
+  //   through entry_arguments must remain unchanged during the entry call.
+  // - For void* outputs, writes through result/OutputNode must not overlap
+  //   input reads, including indirectly referenced string/list buffers.
+  //   Reading first and writing those same bytes later is not supported.
+  // - Shared allocations/base pointers are allowed only when input reads
+  //   and output writes access disjoint bytes; pointer inequality alone
+  //   does not establish this. Unmodified memory may be shared for reads.
+  // - Keep ExecContext's mutable bookkeeping separate from user buffers.
+  // - These readonly/noalias preconditions are not checked. Violations are
+  //   undefined behavior and may silently return wrong results with OK.
+  // RetType* is not passed to the entry; boxing/copying happens afterward.
   Status Execute(void* entry_arguments, RetType* result);
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, RetType* result);
   Status Execute(void* entry_arguments, void* result);

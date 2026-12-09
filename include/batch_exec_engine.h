@@ -2,11 +2,10 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 18:00:00
+ * @Last Modified time: 2026-12-09 15:39:37
  */
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -63,6 +62,16 @@ class BatchExecEngine {
   // result into the std::variant RetType and are the common case.
   // The void* overloads are for entries with a void return type and
   // that write results through an OutputNode + store function instead.
+  //
+  // The ExecEngine memory-access contract applies to each entry, including
+  // ExecuteAll and entries loaded through LoadCompiled: input reads must
+  // remain unchanged and must not overlap void* output writes, including
+  // indirectly referenced buffers. Input-side callbacks/codegen must not
+  // write input memory. Shared allocations/base pointers are allowed for
+  // disjoint accessed regions; pointer inequality alone is insufficient.
+  // Keep ExecContext's mutable bookkeeping separate from user buffers.
+  // Violations are unchecked undefined behavior and may return wrong
+  // results with OK. RetType* results are boxed/copied after the entry call.
   Status ExecuteAt(size_t index, void* entry_arguments, RetType* result);
   Status ExecuteAt(size_t index, ExecContext& exec_ctx, void* entry_arguments, RetType* result);
   Status ExecuteAt(size_t index, void* entry_arguments, void* result);
@@ -72,6 +81,7 @@ class BatchExecEngine {
   //
   // Convenience: run every compiled entry in order and collect results.
   // `results` is resized to the function count.
+  // The memory-access contract above applies to every entry call.
   Status ExecuteAll(void* entry_arguments, std::vector<RetType>* results);
   Status ExecuteAll(ExecContext& exec_ctx, void* entry_arguments, std::vector<RetType>* results);
   // For void-returning entries only. `results` is passed

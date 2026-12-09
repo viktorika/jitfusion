@@ -196,9 +196,46 @@ int main() {
 }
 ```
 
-The EntryArgumentNode always returns a pointer value, which is the input parameter passed to the execution engine's `Execute` function. By forwarding this pointer to a custom function, you can perform arbitrary operations on the input. If you want to achieve maximum performance, you can implement the codegen function. You can refer to the implementations in the `src/function` directory for guidance.
+The EntryArgumentNode always returns a pointer value, which is the input parameter passed to the execution engine's `Execute` function. By forwarding this pointer to a custom function, you can read the input under the memory-access contract below. If you want to achieve maximum performance, you can implement the codegen function. You can refer to the implementations in the `src/function` directory for guidance.
 
 The intermediate processes can all be converted into corresponding op nodes, function nodes, condition nodes, etc. Additionally, there are usually multiple execution flows within a single task, and these flows may use the same variables. To achieve maximum optimization, you can have all the store nodes ultimately point to a NoOP node, allowing LLVM to perform the optimization for you.
+
+## Input / Output Memory Contract
+
+Compiled entry functions mark the input parameter as `readonly` and the input,
+execution context, and raw output parameters as `noalias`. These are caller
+preconditions used by LLVM optimization, not runtime pointer checks. The
+contract applies to `ExecEngine`, `BatchExecEngine`, `AthenaExpression`, and
+`AthenaPipeline`, including entries loaded through `LoadCompiled`.
+
+* Input-side callbacks and custom codegen must not modify input memory. Memory
+  read through the input must remain unchanged during the compiled entry call;
+  output stores or other aliases must not modify it, even after its last read.
+* For the `void*` output overloads, memory written through `result` / `OutputNode`
+  must not overlap memory read through `entry_arguments` / `EntryArgumentNode`.
+  This includes buffers accessed indirectly through struct fields or string /
+  list data pointers, not just the top-level argument objects.
+* The execution context's mutable bookkeeping must be kept separate from user
+  input and output; do not expose that state as an input or output buffer.
+
+The constraint is on the actual bytes accessed, not pointer equality or the
+whole allocation. The same allocation, or even the same base pointer, may be
+used when input reads and output writes access disjoint regions. For example,
+reading only `a[0]` through the input and writing only `a[1]` through the output
+is allowed. Reading and writing `a[0]` in the same compiled entry call is not,
+even if the read happens first. Different argument pointers do not make an
+overlap safe. Shared reads of memory that is not modified are allowed.
+
+The `RetType*` overloads do not forward the result pointer to the compiled
+entry; they copy or box the returned value afterward. The input-readonly and
+execution-context requirements still apply. In batch execution, the contract
+must hold for each entry invoked by `ExecuteAt` or `ExecuteAll`.
+
+Violating this contract is undefined behavior and can produce silent wrong
+results because LLVM may reuse or reorder loads. There is no alias check or
+guaranteed `RuntimeError`; `Execute` may return `OK`. In-place execution that
+reads and writes overlapping input/output regions is not supported. Use a
+separate output buffer and copy back after execution when needed.
 
 ## Numeric Operation Preconditions
 
