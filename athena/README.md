@@ -123,6 +123,12 @@ both: `1.5`, `.5`, `5.`, `1e20`, `1E+20`, and `1.5e-3`. The default type is
 after `e` or `E` belongs to the exponent. These forms also work in lists,
 such as `[-1e-3, +2E2]`. Out-of-range values are parse errors.
 
+Parsing always uses `.` as the decimal point, independent of the host locale.
+Values are rounded directly to the selected `f32` or `f64` precision using
+round-to-nearest, ties-to-even. Nonzero subnormal results are supported,
+including `5e-324` and `1e-40f32`. Overflow and nonzero literals that round
+to zero are parse errors; zero literals such as `0e-400` remain valid.
+
 `AthenaExpression` and `AthenaPipeline` use `ExecEngineOption::fp_math_mode`,
 which now defaults to `kStrict`. `kFast` explicitly allows implicit multiply-add
 fusion in JIT-generated code; it does not change precompiled list kernels or

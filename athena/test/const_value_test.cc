@@ -2,14 +2,18 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-09 19:14:21
  */
 #include <array>
+#include <clocale>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
 #include <variant>
+#if defined(__APPLE__)
+#  include <xlocale.h>
+#endif
 #include "ast_builder.h"
 #include "athena.h"
 #include "gtest/gtest.h"
@@ -20,6 +24,37 @@ using athena::FunctionRegistryFactory;
 using athena::RetType;
 
 namespace {
+
+#if defined(__unix__) || defined(__APPLE__)
+class ScopedNumericLocale {
+ public:
+  explicit ScopedNumericLocale(const char* name) : locale_(newlocale(LC_NUMERIC_MASK, name, nullptr)) {
+    if (locale_ != nullptr) {
+      previous_ = uselocale(locale_);
+      if (previous_ == nullptr) {
+        freelocale(locale_);
+        locale_ = nullptr;
+      }
+    }
+  }
+
+  ~ScopedNumericLocale() {
+    if (locale_ != nullptr) {
+      uselocale(previous_);
+      freelocale(locale_);
+    }
+  }
+
+  ScopedNumericLocale(const ScopedNumericLocale&) = delete;
+  ScopedNumericLocale& operator=(const ScopedNumericLocale&) = delete;
+
+  [[nodiscard]] bool IsActive() const { return locale_ != nullptr; }
+
+ private:
+  locale_t locale_;
+  locale_t previous_{nullptr};
+};
+#endif
 
 template <typename T>
 void CheckScalarLiteral(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal, T expected) {
@@ -111,6 +146,27 @@ void CheckLiteralError(const std::unique_ptr<FunctionRegistry>& registry, const 
   EXPECT_NE(message.find(expected_error), std::string::npos) << message;
   EXPECT_NE(message.find("line 1"), std::string::npos) << message;
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+void CheckLocaleDecimalLiterals(const std::unique_ptr<FunctionRegistry>& registry) {
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.5", 1.5));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.5f32", 1.5F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, ".5", 0.5));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5.", 5.0));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.5e-3f64", 1.5e-3));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[1.5, -2.5]", std::array{1.5, -2.5}));
+}
+
+void CheckLocaleSubnormalLiterals(const std::unique_ptr<FunctionRegistry>& registry) {
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e-40f32", 1e-40F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5e-324", std::numeric_limits<double>::denorm_min()));
+}
+
+void CheckLocaleLiteralErrors(const std::unique_ptr<FunctionRegistry>& registry) {
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "1e309", "out of range for f64"));
+  ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, "1e-400f32", "out of range for f32"));
+}
+#endif
 
 void CheckPositiveMinMagnitudeErrors(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal) {
   const std::string error = "out of range";
@@ -389,6 +445,66 @@ TEST(ConstValueTest, FloatingPointLiteralLimitsAndFormats) {
       CheckScalarLiteral(registry, "340282346638528859811704183484516925440f32", std::numeric_limits<float>::max()));
 }
 
+TEST(ConstValueTest, F64SubnormalLiterals) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e-308", 1e-308));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "5e-324", std::numeric_limits<double>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "3e-324f64", std::numeric_limits<double>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "-5e-324", -std::numeric_limits<double>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "2.225073858507201e-308", std::nextafter(std::numeric_limits<double>::min(), 0.0)));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[5e-324, -1e-308]",
+                                              std::array{std::numeric_limits<double>::denorm_min(), -1e-308}));
+}
+
+TEST(ConstValueTest, F32SubnormalLiterals) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1e-40f32", 1e-40F));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "1.401298464324817e-45f32", std::numeric_limits<float>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "8e-46f32", std::numeric_limits<float>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckScalarLiteral(registry, "-1.401298464324817e-45f32", -std::numeric_limits<float>::denorm_min()));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.1754942106924411e-38f32",
+                                             std::nextafter(std::numeric_limits<float>::min(), 0.0F)));
+  ASSERT_NO_FATAL_FAILURE(CheckCppListLiteral(registry, "[1e-40f32, -8e-46f32]",
+                                              std::array{1e-40F, -std::numeric_limits<float>::denorm_min()}));
+}
+
+TEST(ConstValueTest, FloatingPointLiteralsRoundDirectlyToTargetType) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.0000000596046448f32", std::nextafter(1.0F, 2.0F)));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.0000000596046447f32", 1.0F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "1.000000059604644775390625f32", 1.0F));
+}
+
+TEST(ConstValueTest, FloatingPointZeroLiteralsWithLargeExponents) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0e-400", 0.0));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0.0e400f64", 0.0));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0e-100f32", 0.0F));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, "0.0e100f32", 0.0F));
+}
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST(ConstValueTest, FloatingPointLiteralsIgnoreNumericLocale) {
+  const ScopedNumericLocale locale("de_DE.UTF-8");
+  if (!locale.IsActive()) {
+    GTEST_SKIP() << "de_DE.UTF-8 locale is not installed";
+  }
+  ASSERT_STREQ(std::localeconv()->decimal_point, ",");
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckLocaleDecimalLiterals(registry));
+  ASSERT_NO_FATAL_FAILURE(CheckLocaleSubnormalLiterals(registry));
+  ASSERT_NO_FATAL_FAILURE(CheckLocaleLiteralErrors(registry));
+}
+#endif
+
 TEST(ConstValueTest, ScientificNotationSupportsSignsAndSuffixes) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
@@ -433,10 +549,11 @@ TEST(ConstValueTest, ScientificNotationRejectsIncompleteExponentsAndInvalidSuffi
 TEST(ConstValueTest, ScientificNotationRangeErrorsReturnParseError) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  for (const char* literal : {"1e309", "1e309f64", "-1e309", "1e-400", "[0.0, -1e309]"}) {
+  for (const char* literal :
+       {"1e309", "1e309f64", "-1e309", "1e-400", "1e-324", "2e-324", "-2e-324", "[0.0, -1e309]"}) {
     ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range for f64"));
   }
-  for (const char* literal : {"1e39f32", "-1e39f32", "1e-100f32", "[0f32, -1e39f32]"}) {
+  for (const char* literal : {"1e39f32", "-1e39f32", "1e-100f32", "1e-46f32", "7e-46f32", "[0f32, -1e39f32]"}) {
     ASSERT_NO_FATAL_FAILURE(CheckLiteralError(registry, literal, "out of range for f32"));
   }
 }
