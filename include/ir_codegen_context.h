@@ -1,8 +1,8 @@
 /*
- * @Author: victorika 
- * @Date: 2026-12-09 11:36:09 
+ * @Author: victorika
+ * @Date: 2026-12-09 11:36:09
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-09 11:41:30
+ * @Last Modified time: 2026-12-09 12:25:52
  */
 #pragma once
 
@@ -51,7 +51,6 @@ struct IRCodeGenContext {
   LLVMStructType complex_type;
   const std::unique_ptr<FunctionRegistry> &function_registry;
 
- private:
   struct ConstantListValueLess {
     bool operator()(const ConstantListValueType &left, const ConstantListValueType &right) const;
   };
