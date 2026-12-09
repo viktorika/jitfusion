@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-09 10:08:01
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -29,8 +29,9 @@ void CheckNarrowLookup(const char* type, uint32_t input, int32_t expected_value)
           .ok());
   const std::string narrow = "Cast" + std::string(type) + "(load(entry_arg, 0))";
   const std::string list = "Cast" + std::string(type) + "List([" + std::to_string(expected_value) + "])";
-  for (const auto& code : {narrow + " in " + list + ";", "Find(" + list + ", " + narrow + ") == 0u32;",
-                           "FindSorted(" + list + ", " + narrow + ") == 0u32;"}) {
+  auto code_1 = narrow + " in " + list + ";Find(" + list + ", " + narrow + ") == 0u32;";
+  auto code_2 = "FindSorted(" + list + ", " + narrow + ") == 0u32;";
+  for (const auto& code : {code_1, code_2}) {
     SCOPED_TRACE(code);
     AthenaExpression expression;
     auto status = expression.Compile(code, registry);
