@@ -7,15 +7,17 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
-#include <type_traits>
-#include "function_registry.h"
+#include "ir_codegen_context.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/IR/Constant.h"
-#include "llvm/IR/GlobalVariable.h"
+#include "type.h"
 
 namespace jitfusion {
+
+llvm::Constant *EmitConstantList(IRCodeGenContext &ctx, const ConstantListValueType &list);
 
 llvm::Constant *EmitStringPayloadGlobal(IRCodeGenContext &ctx, const std::string &s);
 

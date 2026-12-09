@@ -12,6 +12,7 @@
 #include <vector>
 #include "codegen/codegen.h"
 #include "function/function_init.h"
+#include "ir_codegen_context.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
 #include "llvm/ExecutionEngine/Orc/ObjectTransformLayer.h"

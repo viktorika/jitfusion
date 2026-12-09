@@ -14,6 +14,7 @@
 #include "batch_exec_engine.h"
 #include "exec_engine.h"
 #include "function_registry.h"
+#include "ir_codegen_context.h"
 #include "status.h"
 #include "type.h"
 
