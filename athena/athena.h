@@ -85,6 +85,9 @@ class AthenaExpression {
   Status Compile(const std::string& code, const std::unique_ptr<FunctionRegistry>& func_registry);
 
   // Run the compiled expression and box the result into RetType.
+  // ExecEngine's memory-access contract applies: input must be read-only
+  // during the entry call, and ExecContext's mutable bookkeeping must be
+  // separate from user buffers. RetType is assigned after the entry returns.
   Status Execute(void* entry_arguments, RetType* result) { return engine_.Execute(entry_arguments, result); }
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, RetType* result) {
     return engine_.Execute(exec_ctx, entry_arguments, result);
@@ -136,6 +139,12 @@ class AthenaPipeline {
 
   // Run every compiled group, forwarding `result` to its user store
   // functions. Group order does not guarantee input code order.
+  // BatchExecEngine's memory-access contract applies to every group: input
+  // reads must remain unchanged and must not overlap output writes,
+  // including indirect buffers. Shared allocations/base pointers are
+  // allowed for disjoint accessed regions. Keep ExecContext's mutable
+  // bookkeeping separate from user buffers. Violations are unchecked
+  // undefined behavior and may silently return wrong results with OK.
   Status Execute(void* entry_arguments, void* result) { return engine_.ExecuteAll(entry_arguments, result); }
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, void* result) {
     return engine_.ExecuteAll(exec_ctx, entry_arguments, result);
