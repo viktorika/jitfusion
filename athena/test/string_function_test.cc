@@ -4,6 +4,8 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
+#include <cstdint>
+#include <limits>
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -13,6 +15,7 @@ using athena::FunctionRegistryFactory;
 using athena::FunctionSignature;
 using athena::RetType;
 using athena::ValueType;
+using test::LoadI32;
 using test::LoadNullString;
 using test::LoadStr;
 
@@ -137,4 +140,111 @@ TEST(StringFunctionTest, Test7) {
   std::vector<std::string> value = {};
   ASSERT_TRUE(athena.Execute(value.data(), &ret).ok());
   EXPECT_EQ(std::get<uint8_t>(ret), true);
+}
+
+TEST(StringFunctionTest, IntegerStringCastUsesHiddenExecContext) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(CastI32("-2147483648");)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<int32_t>(result), std::numeric_limits<int32_t>::lowest());
+}
+
+TEST(StringFunctionTest, IntegerStringListCastReportsIndex) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(CastU8List(["255", "300", "0"]);)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("Runtime Error"), std::string::npos);
+  EXPECT_NE(status.ToString().find("out of range at index 1"), std::string::npos);
+}
+
+TEST(StringFunctionTest, RepeatedIntegerStringCastReportsError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(CastI32("2147483648") + CastI32("2147483648");)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("out of range"), std::string::npos);
+}
+
+TEST(StringFunctionTest, RepeatedIntegerStringListCastReportsError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(ListAdd(CastU8List(["0", "300"]), CastU8List(["0", "300"]));)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("out of range at index 1"), std::string::npos);
+}
+
+TEST(StringFunctionTest, UntakenIntegerStringCastDoesNotReportError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(if(0, CastI32("abc"), 7);)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<int32_t>(result), 7);
+}
+
+TEST(StringFunctionTest, DynamicBranchOnlyReportsExecutedIntegerStringCast) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32),
+                                  reinterpret_cast<void*>(LoadI32))
+          .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(if(load(entry_arg, 0), CastI32("abc"), 7);)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  int32_t condition = 0;
+  RetType result;
+  status = expression.Execute(&condition, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<int32_t>(result), 7);
+
+  condition = 1;
+  status = expression.Execute(&condition, &result);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("invalid string-to-integer cast"), std::string::npos);
+}
+
+TEST(StringFunctionTest, DynamicBranchOnlyReportsExecutedIntegerStringListCast) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32),
+                                  reinterpret_cast<void*>(LoadI32))
+          .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(R"(if(load(entry_arg, 0), CastU8List(["0", "300"]), CastU8List(["7"]));)", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  int32_t condition = 0;
+  RetType result;
+  status = expression.Execute(&condition, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<std::vector<uint8_t>>(result), std::vector<uint8_t>{7});
+
+  condition = 1;
+  status = expression.Execute(&condition, &result);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("out of range at index 1"), std::string::npos);
 }

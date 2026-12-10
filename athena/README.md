@@ -151,6 +151,18 @@ upstream; do not rely on wraparound, saturation, or a particular result for
 invalid inputs. Literal range checks during parsing do not establish that
 subsequent operations satisfy these constraints.
 
+### String-to-Integer Casts
+
+String overloads of integer `Cast*` and `Cast*List` functions require a
+complete decimal integer within the destination type's range. Executed casts
+record errors for empty strings, overflow, whitespace, leading `+`, base
+prefixes, and trailing characters; a leading `-` is accepted for signed
+destinations. `Execute` returns `RuntimeError` when an error was recorded.
+List errors include a zero-based element index, and empty lists are valid.
+See [String-to-Integer Casts](../README.md#string-to-integer-casts) for error
+propagation and compiled-artifact upgrade notes. Numeric literal parsing
+is separate and continues to report invalid literals during compilation.
+
 ## Execute Funtion
 
 `AthenaExpression` — expression mode:

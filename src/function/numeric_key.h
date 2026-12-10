@@ -1,3 +1,9 @@
+/*
+ * @Author: victorika
+ * @Date: 2026-12-10 10:47:44
+ * @Last Modified by:   victorika
+ * @Last Modified time: 2026-12-10 10:47:44
+ */
 #pragma once
 
 #include <cmath>

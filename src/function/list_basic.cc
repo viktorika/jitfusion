@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <unordered_set>
 #include "exec_engine.h"
@@ -21,6 +22,7 @@
 #include "murmurhash3.h"
 #include "numeric_key.h"
 #include "status.h"
+#include "string_integer_cast.h"
 #include "type.h"
 
 namespace jitfusion {
@@ -167,18 +169,20 @@ StringListStruct ListCastNumericToString(InputListType a, void *exec_context) {
 
 template <typename OutputListType>
 OutputListType ListCastStringToNumeric(StringListStruct a, void *exec_context) {
+  if (a.len == 0) {
+    return {nullptr, 0};
+  }
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
   OutputListType result;
   result.data = reinterpret_cast<typename OutputListType::CElementType *>(
       exec_ctx->arena.Allocate(a.len * sizeof(typename OutputListType::CElementType)));
   result.len = a.len;
-  static_assert(!std::is_floating_point_v<typename OutputListType::CElementType>,
-                "C++17 std::from_chars does not support floating point types");
   for (uint32_t i = 0; i < a.len; i++) {
-    const char *begin = a.data[i].data;
-    const char *end = begin + a.data[i].len;
     typename OutputListType::CElementType val{};
-    std::from_chars(begin, end, val);
+    if (const auto error = ParseStringToInteger(a.data[i], &val); error != std::errc{}) {
+      exec_ctx->AddError(std::string(StringToIntegerErrorMessage(error)) + " at index " + std::to_string(i));
+      return {nullptr, 0};
+    }
     result.data[i] = val;
   }
   return result;
