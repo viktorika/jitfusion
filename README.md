@@ -248,11 +248,17 @@ expressions.
 | Operation | Required input range |
 | --- | --- |
 | Integer `abs(x)` | The absolute value must be representable in the return type. `abs(i32)` excludes `INT32_MIN` (`-2147483648`), and `abs(i64)` excludes `INT64_MIN` (`-9223372036854775808`). |
+| Signed-integer `Sum` / `GroupSum` | Accumulation uses `i64`. Every partial sum, in input order and separately for each group, must fit in `INT64_MIN..INT64_MAX`; a representable final sum alone is not sufficient. |
 | Integer `lhs << count` / `lhs >> count` | `0 <= count < N`, where `N` is the bit width of the left operand after integer promotion. `i8`, `u8`, `i16`, and `u16` promote to `i32`, so their counts must be in `0..31`, as for `i32`/`u32`; `i64`/`u64` allow `0..63`. |
 | Floating-point to integer conversion (scalar and list) | Each input value must be finite, and its value after truncation toward zero must be representable in the destination integer type. `NaN`, infinities, and out-of-range truncated values are excluded. |
 
 `abs(i8)` and `abs(i16)` return `i32`, so all values of those input types are
 valid, including their signed minima.
+
+For example, `Sum([INT64_MAX, 1, -1])` violates the partial-sum requirement
+even though its mathematical final sum fits in `i64`. Signed overflow does
+not guarantee wraparound or a `RuntimeError`. Unsigned-integer `Sum` and
+`GroupSum` instead accumulate in `u64` with defined modulo `2^64` wraparound.
 
 The shift-count constraint applies to the original count value, before any
 narrowing to the left operand's type. Do not rely on truncation or hardware

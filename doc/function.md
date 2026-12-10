@@ -64,7 +64,15 @@ Computes the common (base-10) logarithm of num.
     f64 log10(f64)
 
 ## frac
-Fractional portion of num.
+Computes the fractional portion as `num - trunc(num)`, with truncation
+toward zero. For example, `frac(-2.5)` returns `-0.5`.
+
+* NaN and either positive or negative infinity produce NaN.
+* Zero inputs (including `-0`) and finite integer inputs (including negative
+  integers) return positive zero (`+0`).
+
+This subtraction-based definition does not preserve signed zero and does
+not use `std::modf` semantics for infinite inputs.
 
     f32 frac(f32)
     f64 frac(f64)
@@ -425,6 +433,13 @@ Return the length of list.
 ## Sum
 Calculate the sum of all the numbers.
 
+Signed-integer lists accumulate in `i64`, in input order. Every partial sum
+must fit in `INT64_MIN..INT64_MAX`, even when the final mathematical sum is
+representable. Violating this requirement is undefined behavior: there is
+no overflow check, guaranteed wraparound, or guaranteed `RuntimeError`.
+Unsigned-integer lists accumulate in `u64` with defined modulo `2^64`
+wraparound. An empty list returns zero.
+
     u64 Sum(u8list)
     i64 Sum(i8list)
     u64 Sum(u16list)
@@ -497,6 +512,13 @@ Calculate the average of all the numbers. Returns 0.0 for empty lists.
 ## Median
 Calculate the median of all the numbers. For even-length lists, returns the average of the two middle values. Uses nth_element internally, average O(n) time complexity.
 
+The result uses `f64` precision. For even-length lists, the two middle
+values are converted to `f64` separately before addition and division by
+`2.0`, avoiding integer-addition overflow. Large `i64`/`u64` values may be
+rounded, so the result need not equal the exact mathematical median. For
+example, with default floating-point rounding, `[INT64_MIN, INT64_MAX]`
+returns `0.0` rather than the exact `-0.5`.
+
 For floating-point lists, returns NaN if any input element is NaN; NaNs are not ignored. An empty list returns 0.0.
 
     f64 Median(u8list)
@@ -512,6 +534,11 @@ For floating-point lists, returns NaN if any input element is NaN; NaNs are not 
 
 ## SortedMedian
 Calculate the median of a pre-sorted list. For even-length lists, returns the average of the two middle values. O(1) time complexity. The input list must be sorted in ascending order, with all NaNs at the end, as produced by SortAsc.
+
+Uses the same `f64` conversion and averaging rules as `Median`: the two
+middle values are converted separately before addition. Integer addition
+cannot overflow, but large `i64`/`u64` values may be rounded, and the result
+is not guaranteed to equal the exact mathematical median.
 
 For floating-point lists satisfying this input requirement, returns NaN if any input element is NaN. Only the last element needs to be checked, preserving O(1) complexity; the function does not validate that the entire list is sorted. An empty list returns 0.0.
 
@@ -570,6 +597,12 @@ When paired with `GroupIndex(keys)`, the first key in each group is preserved, i
 
 ## GroupSum
 Per-group sum of `values`. The output has one entry per distinct group, in the same order as `GroupKeys`. Signed integers promote to `i64`, unsigned to `u64`, floats to `f64` — matching the ungrouped `Sum`. `values.len` must equal `group_index.len`.
+
+The accumulation rules of `Sum` apply independently to each group, in
+input order. For signed-integer values, every per-group partial sum must
+fit in `INT64_MIN..INT64_MAX`; overflow is unchecked undefined behavior,
+not guaranteed wraparound or a `RuntimeError`. Unsigned-integer values
+accumulate modulo `2^64`.
 
     i64list GroupSum(i8list values, u64list group_index)
     i64list GroupSum(i16list values, u64list group_index)

@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-16 11:22:31
+ * @Last Modified time: 2026-12-10 19:17:27
  */
 #include <cmath>
 #include <cstdint>
@@ -17,6 +17,25 @@
 #include "type.h"
 
 using namespace jitfusion;
+
+namespace {
+
+template <typename T, typename SumType>
+void CheckIntegerSumCase(const std::unique_ptr<FunctionRegistry>& registry, const std::vector<T>& data,
+                         SumType expected) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(data));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("Sum", std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<SumType>(result), expected);
+}
+
+}  // namespace
 
 TEST(FunctionTest, SumTest1) {
   std::vector<uint8_t> data = {1, 2, 10, 11};
@@ -49,6 +68,28 @@ TEST(FunctionTest, SumTest2) {
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<double>(result), std::accumulate(data.begin(), data.end(), 0.0));
+}
+
+TEST(FunctionTest, SumI64ValidBoundarySums) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const int64_t min = std::numeric_limits<int64_t>::min();
+  const int64_t max = std::numeric_limits<int64_t>::max();
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<int64_t>{max - 1, 1}, max));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<int64_t>{min + 1, -1}, min));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<int64_t>{max, -1, 1}, max));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<int64_t>{min, 1, -1}, min));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<int64_t>{min, max}, int64_t{-1}));
+}
+
+TEST(FunctionTest, SumU64ModuloWraparound) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const uint64_t max = std::numeric_limits<uint64_t>::max();
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<uint64_t>{max - 1, 1}, max));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<uint64_t>{max, 1}, uint64_t{0}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<uint64_t>{max, 1, 7}, uint64_t{7}));
+  ASSERT_NO_FATAL_FAILURE(CheckIntegerSumCase(registry, std::vector<uint64_t>{max, max}, max - 1));
 }
 
 TEST(FunctionTest, MaxTest1) {
@@ -487,3 +528,32 @@ void CheckMedianNaNPropagation() {
 TEST(FunctionTest, MedianF32NaNPropagation) { CheckMedianNaNPropagation<float>(); }
 
 TEST(FunctionTest, MedianF64NaNPropagation) { CheckMedianNaNPropagation<double>(); }
+
+TEST(FunctionTest, MedianI64LimitsUseDoubleArithmetic) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const int64_t min = std::numeric_limits<int64_t>::min();
+  const int64_t max = std::numeric_limits<int64_t>::max();
+  for (const char* function : {"Median", "SortedMedian"}) {
+    SCOPED_TRACE(function);
+    ASSERT_NO_FATAL_FAILURE(
+        CheckMedianCase(registry, function, std::vector<int64_t>{max, max}, static_cast<double>(max)));
+    ASSERT_NO_FATAL_FAILURE(
+        CheckMedianCase(registry, function, std::vector<int64_t>{min, min}, static_cast<double>(min)));
+    // Conversion rounds INT64_MAX to 2^63, so averaging with INT64_MIN gives zero.
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<int64_t>{min, max}, 0.0));
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<int64_t>{max}, static_cast<double>(max)));
+  }
+}
+
+TEST(FunctionTest, MedianU64LimitsUseDoubleArithmetic) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const uint64_t max = std::numeric_limits<uint64_t>::max();
+  for (const char* function : {"Median", "SortedMedian"}) {
+    SCOPED_TRACE(function);
+    ASSERT_NO_FATAL_FAILURE(
+        CheckMedianCase(registry, function, std::vector<uint64_t>{max, max}, static_cast<double>(max)));
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<uint64_t>{max}, static_cast<double>(max)));
+  }
+}
