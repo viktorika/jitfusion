@@ -726,7 +726,7 @@ TEST(ListIndexingTest, BucketizeFloat) {
 }
 
 TEST(ListIndexingTest, BucketizeNaNGoesToTopBucket) {
-  // NaN compares false against everything, so std::lower_bound walks past
+  // NaN compares false against everything, so std::upper_bound walks past
   // the end and the value is mapped to bucket = len(boundaries). Matches
   // NumPy / PyTorch behaviour.
   const double nan = std::numeric_limits<double>::quiet_NaN();

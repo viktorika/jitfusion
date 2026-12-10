@@ -64,7 +64,15 @@ Computes the common (base-10) logarithm of num.
     f64 log10(f64)
 
 ## frac
-Fractional portion of num.
+Computes the fractional portion as `num - trunc(num)`, with truncation
+toward zero. For example, `frac(-2.5)` returns `-0.5`.
+
+* NaN and either positive or negative infinity produce NaN.
+* Zero inputs (including `-0`) and finite integer inputs (including negative
+  integers) return positive zero (`+0`).
+
+This subtraction-based definition does not preserve signed zero and does
+not use `std::modf` semantics for infinite inputs.
 
     f32 frac(f32)
     f64 frac(f64)
