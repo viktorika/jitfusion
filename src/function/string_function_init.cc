@@ -26,8 +26,12 @@ inline StringStruct StringConcat(StringStruct a, StringStruct b, void *exec_cont
   StringStruct result;
   result.len = a.len + b.len;
   result.data = reinterpret_cast<char *>(exec_ctx->arena.Allocate(result.len * sizeof(char)));
-  memcpy(result.data, a.data, a.len * sizeof(char));
-  memcpy(result.data + a.len, b.data, b.len * sizeof(char));
+  if (a.len != 0) {
+    memcpy(result.data, a.data, a.len * sizeof(char));
+  }
+  if (b.len != 0) {
+    memcpy(result.data + a.len, b.data, b.len * sizeof(char));
+  }
   return result;
 }
 

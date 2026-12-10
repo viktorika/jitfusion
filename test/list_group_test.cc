@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-09 16:27:37
+ * @Last Modified time: 2026-12-10 11:16:47
  */
 #include <cmath>
 #include <cstdint>
@@ -776,6 +776,34 @@ TEST(ListGroupTest, GroupSumSugarEmpty) {
   EXPECT_TRUE(std::get<std::vector<int64_t>>(result).empty());
 }
 
+TEST(ListGroupTest, GroupSumKernelNullEmptyInputs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature signature("GroupSum", {ValueType::kI32List, ValueType::kU32List, ValueType::kU32},
+                              ValueType::kI64List);
+  FunctionStructure function;
+  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
+  using SumFunc = I64ListStruct (*)(I32ListStruct, U32ListStruct, uint32_t, void *);
+  auto sum = reinterpret_cast<SumFunc>(function.c_func_ptr);
+  for (uint32_t distinct : {0U, 3U}) {
+    SCOPED_TRACE(distinct);
+    ExecContext ctx(4096);
+    auto *probe = reinterpret_cast<int64_t *>(ctx.arena.Allocate(3 * sizeof(int64_t)));
+    ASSERT_NE(probe, nullptr);
+    for (uint32_t i = 0; i < 3; ++i) {
+      probe[i] = -1;
+    }
+    ctx.arena.Reset();
+    const auto result = sum({nullptr, 0}, {nullptr, 0}, distinct, &ctx);
+    ASSERT_EQ(result.len, distinct);
+    ASSERT_EQ(result.data, distinct == 0 ? nullptr : probe);
+    for (uint32_t i = 0; i < result.len; ++i) {
+      EXPECT_EQ(result.data[i], 0);
+    }
+    EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
+  }
+}
+
 TEST(ListGroupTest, GroupSumSugarAllSameGroup) {
   auto keys = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{7, 7, 7, 7}));
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3, 4}));
@@ -1299,6 +1327,34 @@ TEST(ListGroupTest, GroupAvgSugarEmpty) {
   RetType result;
   ASSERT_TRUE(RunGroupAgg(MakeGroupAggSugarCall("GroupAvg", std::move(values), std::move(keys)), &result).ok());
   EXPECT_TRUE(std::get<std::vector<double>>(result).empty());
+}
+
+TEST(ListGroupTest, GroupAvgKernelNullEmptyInputs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature signature("GroupAvg", {ValueType::kI32List, ValueType::kU32List, ValueType::kU32},
+                              ValueType::kF64List);
+  FunctionStructure function;
+  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
+  using AvgFunc = F64ListStruct (*)(I32ListStruct, U32ListStruct, uint32_t, void *);
+  auto avg = reinterpret_cast<AvgFunc>(function.c_func_ptr);
+  for (uint32_t distinct : {0U, 3U}) {
+    SCOPED_TRACE(distinct);
+    ExecContext ctx(4096);
+    auto *probe = reinterpret_cast<double *>(ctx.arena.Allocate(3 * sizeof(double)));
+    ASSERT_NE(probe, nullptr);
+    for (uint32_t i = 0; i < 3; ++i) {
+      probe[i] = 1.0;
+    }
+    ctx.arena.Reset();
+    const auto result = avg({nullptr, 0}, {nullptr, 0}, distinct, &ctx);
+    ASSERT_EQ(result.len, distinct);
+    ASSERT_EQ(result.data, distinct == 0 ? nullptr : probe);
+    for (uint32_t i = 0; i < result.len; ++i) {
+      EXPECT_TRUE(std::isnan(result.data[i]));
+    }
+    EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
+  }
 }
 
 TEST(ListGroupTest, GroupAvgSugarAllSameGroup) {

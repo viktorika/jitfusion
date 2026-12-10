@@ -114,7 +114,9 @@ AccList GroupSum(VList values, U32ListStruct group_index, uint32_t distinct, voi
   AccList result;
   result.len = distinct;
   result.data = reinterpret_cast<Acc *>(exec_ctx->arena.Allocate(sizeof(Acc) * distinct));
-  std::memset(result.data, 0, sizeof(Acc) * distinct);
+  if (distinct != 0) {
+    std::memset(result.data, 0, sizeof(Acc) * distinct);
+  }
   for (uint32_t i = 0; i < values.len; ++i) {
     result.data[group_index.data[i]] += values.data[i];
   }
@@ -191,7 +193,9 @@ F64ListStruct GroupAvg(VList values, U32ListStruct group_index, uint32_t distinc
   F64ListStruct result;
   result.len = distinct;
   result.data = reinterpret_cast<double *>(exec_ctx->arena.Allocate(sizeof(double) * distinct));
-  std::memset(result.data, 0, sizeof(double) * distinct);
+  if (distinct != 0) {
+    std::memset(result.data, 0, sizeof(double) * distinct);
+  }
   std::vector<uint32_t> local_counts(distinct, 0);
   for (uint32_t i = 0; i < values.len; ++i) {
     auto gid = group_index.data[i];

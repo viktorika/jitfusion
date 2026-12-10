@@ -36,8 +36,12 @@ ListType ListConcat(ListType a, ListType b, void *exec_context) {
   result.len = a.len + b.len;
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate(result.len * sizeof(typename ListType::CElementType)));
-  memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
-  memcpy(result.data + a.len, b.data, b.len * sizeof(typename ListType::CElementType));
+  if (a.len != 0) {
+    memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
+  }
+  if (b.len != 0) {
+    memcpy(result.data + a.len, b.data, b.len * sizeof(typename ListType::CElementType));
+  }
   return result;
 }
 
