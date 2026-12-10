@@ -8,11 +8,13 @@
 #include <charconv>
 #include <cstring>
 #include <string_view>
+#include <system_error>
 #include "codegen/codegen.h"
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
 #include "status.h"
+#include "string_integer_cast.h"
 #include "type.h"
 
 namespace jitfusion {
@@ -55,12 +57,12 @@ inline StringStruct CastNumericToString(T value, void *exec_context) {
 }
 
 template <typename T>
-inline T CastStringToNumeric(StringStruct a) {
-  static_assert(!std::is_floating_point_v<T>, "C++17 std::from_chars does not support floating point types");
-  const char *begin = a.data;
-  const char *end = begin + a.len;
+inline T CastStringToNumeric(StringStruct a, void *exec_context) {
   T val{};
-  std::from_chars(begin, end, val);
+  if (const auto error = ParseStringToInteger(a, &val); error != std::errc{}) {
+    static_cast<ExecContext *>(exec_context)->AddError(StringToIntegerErrorMessage(error));
+    return T{};
+  }
   return val;
 }
 
@@ -118,22 +120,30 @@ Status InitStringInternalFunc(FunctionRegistry *reg) {
       reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastString", {ValueType::kF64}, ValueType::kString),
                                             reinterpret_cast<void *>(CastNumericToString<double>)));
 
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastU8", {ValueType::kString}, ValueType::kU8),
-                                              reinterpret_cast<void *>(CastStringToNumeric<uint8_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastI8", {ValueType::kString}, ValueType::kI8),
-                                              reinterpret_cast<void *>(CastStringToNumeric<int8_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastU16", {ValueType::kString}, ValueType::kU16),
-                                              reinterpret_cast<void *>(CastStringToNumeric<uint16_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastI16", {ValueType::kString}, ValueType::kI16),
-                                              reinterpret_cast<void *>(CastStringToNumeric<int16_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastU32", {ValueType::kString}, ValueType::kU32),
-                                              reinterpret_cast<void *>(CastStringToNumeric<uint32_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastI32", {ValueType::kString}, ValueType::kI32),
-                                              reinterpret_cast<void *>(CastStringToNumeric<int32_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastU64", {ValueType::kString}, ValueType::kU64),
-                                              reinterpret_cast<void *>(CastStringToNumeric<uint64_t>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CastI64", {ValueType::kString}, ValueType::kI64),
-                                              reinterpret_cast<void *>(CastStringToNumeric<int64_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastU8", {ValueType::kString}, ValueType::kU8),
+                                            reinterpret_cast<void *>(CastStringToNumeric<uint8_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastI8", {ValueType::kString}, ValueType::kI8),
+                                            reinterpret_cast<void *>(CastStringToNumeric<int8_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastU16", {ValueType::kString}, ValueType::kU16),
+                                            reinterpret_cast<void *>(CastStringToNumeric<uint16_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastI16", {ValueType::kString}, ValueType::kI16),
+                                            reinterpret_cast<void *>(CastStringToNumeric<int16_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastU32", {ValueType::kString}, ValueType::kU32),
+                                            reinterpret_cast<void *>(CastStringToNumeric<uint32_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastI32", {ValueType::kString}, ValueType::kI32),
+                                            reinterpret_cast<void *>(CastStringToNumeric<int32_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastU64", {ValueType::kString}, ValueType::kU64),
+                                            reinterpret_cast<void *>(CastStringToNumeric<uint64_t>)));
+  JF_RETURN_NOT_OK(
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("CastI64", {ValueType::kString}, ValueType::kI64),
+                                            reinterpret_cast<void *>(CastStringToNumeric<int64_t>)));
 
   return Status::OK();
 }

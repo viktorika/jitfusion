@@ -154,7 +154,14 @@ Returns the greater of the given values.
     f64 max(f64, f64)
 
 ## Cast
+
 Type Conversion Functions
+
+String-to-integer overloads parse a complete decimal integer and check the
+destination type's range. Empty strings, overflow, whitespace, leading `+`,
+base prefixes, and trailing characters are rejected. Recorded errors produce
+`RuntimeError`. A leading `-` is accepted only for signed destinations. See
+[String-to-Integer Casts](../README.md#string-to-integer-casts) for details.
 
 Scalar floating-point to integer casts truncate toward zero. The input must
 be finite, and the truncated value must fit the destination integer type.
@@ -1295,7 +1302,14 @@ MurmurHash3_x86_32 algorithm
     u32 MurmurHash3X8632(f64list)
 
 ## ListCast
+
 List Type Conversion Functions. Cast a list from one element type to another.
+
+String-to-integer list overloads use the same strict decimal parsing as the
+scalar casts. The first invalid or out-of-range element produces
+an error with its zero-based index; empty lists are valid. Recorded errors
+produce `RuntimeError`. See
+[String-to-Integer Casts](../README.md#string-to-integer-casts) for details.
 
 Floating-point to integer list casts truncate each element toward zero.
 Every input element must be finite, and its truncated value must fit the

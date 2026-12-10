@@ -285,6 +285,37 @@ optimization, LLVM version, or target architecture. The engine is not a
 safety boundary for untrusted expressions or inputs. These operation
 preconditions are separate from compile-time literal range and type checks.
 
+## String-to-Integer Casts
+
+String overloads of `CastI8` / `CastU8` through `CastI64` / `CastU64` parse
+the entire string as a decimal integer and check the destination type's
+range. The corresponding `CastI8List` / `CastU8List` through `CastI64List` /
+`CastU64List` overloads apply the same rule to every string element.
+Parsing is independent of the host locale. A leading `-` is accepted only
+for signed destinations; leading `+`, whitespace, base prefixes such as
+`0x`, decimal points, and trailing characters are rejected. Leading zeros
+are accepted and do not select octal parsing.
+
+When executed, casts record errors for empty strings, malformed strings,
+and out-of-range values. `Execute` returns `RuntimeError` if an error was
+recorded. List errors identify the first invalid element using a zero-based
+index; an empty list is valid. For example, `CastU8("255")`
+succeeds, while `CastU8("300")` and `CastI32("123abc")` fail.
+
+Errors are recorded in the execution context and checked after the JIT
+entry returns. A failed scalar cast returns a zero placeholder internally;
+a failed list cast returns an empty list internally. These are not valid
+results: callers must check the execution status. Subsequent operations or
+store callbacks may still run; failure does not guarantee immediate
+termination or rollback of side effects.
+
+Upgrade note: string-to-integer casts previously ignored parse errors and
+accepted numeric prefixes. Scalar string casts now take a hidden execution
+context argument, without changing their DSL signature. Old `SaveCompiled`
+artifacts referencing the former scalar string-cast symbols must be
+recompiled before loading with the updated registry. List-cast symbols are
+unchanged, but saved code uses the updated parsing behavior when loaded.
+
 ## Batch compilation
 
 If you have many small expressions that all operate on the same inputs, you can compile them together into a single LLVM module with `BatchExecEngine`. All functions share the same JIT engine, so they use fewer memory pages and are slightly faster to initialize overall than compiling each expression in its own `ExecEngine`.
