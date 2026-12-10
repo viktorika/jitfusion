@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 17:28:48
+ * @Last Modified time: 2026-12-10 18:53:49
  */
 #include <limits>
 
@@ -170,7 +170,7 @@ TEST(ListFunctionTest, Test8) {
 TEST(ListFunctionTest, GroupIndexReturns64BitIDs) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  for (const std::string& keys : {std::string("[3, 1, 3]"), std::string("[\"a\", \"b\", \"a\"]")}) {
+  for (const std::string& keys : {std::string("[3, 1, 3]"), std::string(R"(["a", "b", "a"])")}) {
     SCOPED_TRACE(keys);
     AthenaExpression expression;
     auto status = expression.Compile("r = GroupIndex(" + keys + ");", registry);
@@ -222,7 +222,7 @@ TEST(ListFunctionTest, LookupIndexReturns64BitPositions) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
   for (const std::string& code : {std::string("r = ListLookupIndex([10u32, 20u32, 30u32], [30u32, 10u32]);"),
-                                  std::string("r = ListLookupIndex([\"a\", \"b\", \"c\"], [\"c\", \"a\"]);")}) {
+                                  std::string(R"(r = ListLookupIndex(["a", "b", "c"], ["c", "a"]);)")}) {
     SCOPED_TRACE(code);
     AthenaExpression expression;
     auto status = expression.Compile(code, registry);
