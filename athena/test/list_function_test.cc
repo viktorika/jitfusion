@@ -2,8 +2,10 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-10 18:53:49
  */
+#include <limits>
+
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -162,5 +164,150 @@ TEST(ListFunctionTest, Test8) {
   std::vector<std::vector<double>> value = {{11.11, 22.22}, {33333.33333, 44444.44444}};
   RetType ret;
   ASSERT_TRUE(athena.Execute(value.data(), &ret).ok());
-  EXPECT_EQ(std::get<uint32_t>(ret), 16U);
+  EXPECT_EQ(std::get<uint64_t>(ret), 16U);
+}
+
+TEST(ListFunctionTest, GroupIndexReturns64BitIDs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string& keys : {std::string("[3, 1, 3]"), std::string(R"(["a", "b", "a"])")}) {
+    SCOPED_TRACE(keys);
+    AthenaExpression expression;
+    auto status = expression.Compile("r = GroupIndex(" + keys + ");", registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 0}));
+  }
+}
+
+TEST(ListFunctionTest, GroupAggregationsUse64BitIDs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string& name : {std::string("GroupKeys"), std::string("GroupSum"), std::string("GroupMax"),
+                                  std::string("GroupMin"), std::string("GroupAvg")}) {
+    SCOPED_TRACE(name);
+    AthenaExpression expression;
+    const std::string code = "ids = GroupIndex([3, 1, 3]); r = " + name + "([10, 20, 30], ids);";
+    auto status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    if (name == "GroupSum") {
+      EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20}));
+    } else if (name == "GroupAvg") {
+      EXPECT_EQ(std::get<std::vector<double>>(result), (std::vector<double>{20, 20}));
+    } else {
+      const int32_t first = name == "GroupMax" ? 30 : 10;
+      EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{first, 20}));
+    }
+  }
+}
+
+TEST(ListFunctionTest, GroupCountPreserves64BitGroupIDs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile("r = GroupCount([0u64, 4294967313u64, 1u64]);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<uint64_t>(result), (uint64_t{1} << 32) + 18);
+}
+
+TEST(ListFunctionTest, LookupIndexReturns64BitPositions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string& code : {std::string("r = ListLookupIndex([10u32, 20u32, 30u32], [30u32, 10u32]);"),
+                                  std::string(R"(r = ListLookupIndex(["a", "b", "c"], ["c", "a"]);)")}) {
+    SCOPED_TRACE(code);
+    AthenaExpression expression;
+    auto status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result),
+              (std::vector<uint64_t>{1, std::numeric_limits<uint64_t>::max(), 0}));
+  }
+}
+
+TEST(ListFunctionTest, LookupIndexSharesFindMissSentinel) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile("raw = ListLookupIndex([10], [20]); r = GetAt(raw, 0u64) == FindMiss();", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<uint8_t>(result), 1);
+}
+
+TEST(ListFunctionTest, CompactPreserves64BitPositions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string name : {"ListCompactPositions", "ListCompactIndex"}) {
+    SCOPED_TRACE(name);
+    AthenaExpression expression;
+    const std::string code =
+        "r = " + name + "([4294967296u64, 18446744073709551615u64, 4294967295u64, 9223372036854775808u64]);";
+    auto status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    const std::vector<uint64_t> expected =
+        name == "ListCompactPositions" ? std::vector<uint64_t>{0, 2, 3}
+                                       : std::vector<uint64_t>{uint64_t{1} << 32, 4294967295, uint64_t{1} << 63};
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
+  }
+}
+
+TEST(ListFunctionTest, GatherUses64BitPositions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  const std::string code = R"(
+    r = ListGather([10u32, 20u32],
+                   [1u64, 4294967296u64, 9223372036854775809u64, 18446744073709551615u64], 42u32);
+  )";
+  auto status = expression.Compile(code, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), (std::vector<uint32_t>{20, 42, 42, 42}));
+}
+
+TEST(ListFunctionTest, LookupCompactGather64BitJoin) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  const std::string code = R"(
+    raw = ListLookupIndex([10, 20, 30, 40], [30, 10]);
+    idx = ListCompactIndex(raw);
+    r = ListGather([300, 100], idx, -1);
+  )";
+  auto status = expression.Compile(code, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{100, 300}));
+}
+
+TEST(ListFunctionTest, BucketizeReturns64BitPositions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto status = expression.Compile("r = Bucketize([0u32, 10u32, 20u32, 30u32], [10u32, 20u32]);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 2, 2}));
 }

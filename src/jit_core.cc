@@ -47,19 +47,19 @@ struct LLVMInit {
 LLVMStructType CreateLLVMStructType(llvm::LLVMContext& context) {
   LLVMStructType llvm_struct_type;
   auto* ptr_ty = llvm::PointerType::getUnqual(context);
-  auto* i32_ty = llvm::Type::getInt32Ty(context);
-  llvm_struct_type.string_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "StringStruct");
-  llvm_struct_type.u8list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "U8ListStruct");
-  llvm_struct_type.u16list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "U16ListStruct");
-  llvm_struct_type.u32list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "U32ListStruct");
-  llvm_struct_type.u64list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "U64ListStruct");
-  llvm_struct_type.i8list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "I8ListStruct");
-  llvm_struct_type.i16list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "I16ListStruct");
-  llvm_struct_type.i32list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "I32ListStruct");
-  llvm_struct_type.i64list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "I64ListStruct");
-  llvm_struct_type.f32list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "F32ListStruct");
-  llvm_struct_type.f64list_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "F64ListStruct");
-  llvm_struct_type.stringlist_type = llvm::StructType::create(context, {ptr_ty, i32_ty}, "StringListStruct");
+  auto* i64_ty = llvm::Type::getInt64Ty(context);
+  llvm_struct_type.string_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "StringStruct");
+  llvm_struct_type.u8list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "U8ListStruct");
+  llvm_struct_type.u16list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "U16ListStruct");
+  llvm_struct_type.u32list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "U32ListStruct");
+  llvm_struct_type.u64list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "U64ListStruct");
+  llvm_struct_type.i8list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "I8ListStruct");
+  llvm_struct_type.i16list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "I16ListStruct");
+  llvm_struct_type.i32list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "I32ListStruct");
+  llvm_struct_type.i64list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "I64ListStruct");
+  llvm_struct_type.f32list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "F32ListStruct");
+  llvm_struct_type.f64list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "F64ListStruct");
+  llvm_struct_type.stringlist_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "StringListStruct");
   return llvm_struct_type;
 }
 

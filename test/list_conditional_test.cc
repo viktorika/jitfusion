@@ -2,13 +2,16 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-16 11:22:31
+ * @Last Modified time: 2026-12-10 17:45:53
  */
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <numeric>
+#include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -289,4 +292,85 @@ TEST(FunctionTest, IfByBitmapTest3) {
   std::vector<int8_t> expect = {-1, -2,  -3, -4, -5, -6, -7, -8, -9,  10, 11,  12, 13, 14, 15, 16,
                                 17, -18, 19, 20, 21, 22, 23, 24, -25, 26, -27, 28, 29, 30, 31, 32};
   EXPECT_EQ(std::get<std::vector<int8_t>>(result), expect);
+}
+
+namespace {
+
+template <typename T>
+class IfByBitmapTypeTest : public ::testing::Test {
+ protected:
+  static constexpr size_t kLength = 19;
+  const std::vector<uint8_t> bitmap_{0xA5, 0x5A, 0x05};
+
+  std::vector<T> Expected(const std::vector<T>& lhs, const std::vector<T>& rhs) const {
+    std::vector<T> expected(kLength);
+    for (size_t i = 0; i < kLength; ++i) {
+      expected[i] = ((bitmap_[i / 8] >> (i % 8)) & 1U) ? lhs[i] : rhs[i];
+    }
+    return expected;
+  }
+
+  void Check(std::unique_ptr<ExecNode> lhs, std::unique_ptr<ExecNode> rhs, const std::vector<T>& expected) {
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(bitmap_));
+    args.emplace_back(std::move(lhs));
+    args.emplace_back(std::move(rhs));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("IfByBitmap", std::move(args));
+    ExecEngine engine;
+    auto status = engine.Compile(node, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = engine.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<std::vector<T>>(result));
+    EXPECT_EQ(std::get<std::vector<T>>(result), expected);
+  }
+};
+
+using IfByBitmapTypes =
+    ::testing::Types<uint8_t, uint16_t, uint32_t, uint64_t, int8_t, int16_t, int32_t, int64_t, float, double>;
+TYPED_TEST_SUITE(IfByBitmapTypeTest, IfByBitmapTypes);
+
+TYPED_TEST(IfByBitmapTypeTest, ListScalar) {
+  std::vector<TypeParam> lhs(this->kLength);
+  std::iota(lhs.begin(), lhs.end(), TypeParam{10});
+  const TypeParam rhs = 7;
+  this->Check(std::make_unique<ConstantListValueNode>(lhs), std::make_unique<ConstantValueNode>(rhs),
+              this->Expected(lhs, std::vector<TypeParam>(this->kLength, rhs)));
+}
+
+TYPED_TEST(IfByBitmapTypeTest, ScalarList) {
+  const TypeParam lhs = 7;
+  std::vector<TypeParam> rhs(this->kLength);
+  std::iota(rhs.begin(), rhs.end(), TypeParam{10});
+  this->Check(std::make_unique<ConstantValueNode>(lhs), std::make_unique<ConstantListValueNode>(rhs),
+              this->Expected(std::vector<TypeParam>(this->kLength, lhs), rhs));
+}
+
+TYPED_TEST(IfByBitmapTypeTest, ListList) {
+  std::vector<TypeParam> lhs(this->kLength);
+  std::vector<TypeParam> rhs(this->kLength);
+  std::iota(lhs.begin(), lhs.end(), TypeParam{10});
+  std::iota(rhs.begin(), rhs.end(), TypeParam{40});
+  this->Check(std::make_unique<ConstantListValueNode>(lhs), std::make_unique<ConstantListValueNode>(rhs),
+              this->Expected(lhs, rhs));
+}
+
+}  // namespace
+
+TEST(FunctionTest, IfByBitmapRejectsU64ScalarForU32List) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint8_t>{1}));
+  args.emplace_back(std::make_unique<ConstantValueNode>((uint64_t{1} << 32) + 7));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint32_t>{10}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("IfByBitmap", std::move(args));
+  ExecEngine engine;
+  const auto status = engine.Compile(node, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("IfByBitmap(u8list, u64, u32list) not found"), std::string::npos)
+      << status.ToString();
 }

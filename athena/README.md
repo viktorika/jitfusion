@@ -201,9 +201,9 @@ including statements whose values are unused.
 
 Previously, expression mode expanded variable references into copies of their
 defining expressions and compiled only the final expression. Assignments are
-now eager: `x = Len(ListAdd([1], [1, 2])); if(false, x, 7u32);` reports a runtime
+now eager: `x = Len(ListAdd([1], [1, 2])); if(false, x, 7u64);` reports a runtime
 error from the earlier assignment. To make that computation conditional, keep
-it inside the branch: `if(false, Len(ListAdd([1], [1, 2])), 7u32);`. Inline
+it inside the branch: `if(false, Len(ListAdd([1], [1, 2])), 7u64);`. Inline
 `if()`, `switch()`, `and`, and `or` keep their existing conditional evaluation
 semantics. LLVM may eliminate unused computations when doing so is valid.
 

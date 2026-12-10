@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-06 11:20:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:35:40
+ * @Last Modified time: 2026-12-10 17:30:25
  */
 #include <cstdint>
 #include <limits>
@@ -21,7 +21,7 @@ using namespace jitfusion;
 
 namespace {
 
-constexpr uint32_t kMiss = std::numeric_limits<uint32_t>::max();
+constexpr uint64_t kMiss = std::numeric_limits<uint64_t>::max();
 
 // Build a FunctionNode that takes two lists. ListLookupIndex is registered
 // as a sugar lowering and its user-visible signature does NOT include the
@@ -104,8 +104,8 @@ TEST(ListIndexingTest, LookupIndexI32Basic) {
   std::vector<int32_t> b = {30, 10, 99};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {1, kMiss, 0, kMiss};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {1, kMiss, 0, kMiss};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexI32AllHit) {
@@ -113,8 +113,8 @@ TEST(ListIndexingTest, LookupIndexI32AllHit) {
   std::vector<int32_t> b = {3, 2, 1};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {2, 1, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {2, 1, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexI32AllMiss) {
@@ -122,8 +122,8 @@ TEST(ListIndexingTest, LookupIndexI32AllMiss) {
   std::vector<int32_t> b = {4, 5, 6};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {kMiss, kMiss, kMiss};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {kMiss, kMiss, kMiss};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexI32EmptyA) {
@@ -131,7 +131,7 @@ TEST(ListIndexingTest, LookupIndexI32EmptyA) {
   std::vector<int32_t> b = {1, 2};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TEST(ListIndexingTest, LookupIndexI32EmptyB) {
@@ -139,8 +139,8 @@ TEST(ListIndexingTest, LookupIndexI32EmptyB) {
   std::vector<int32_t> b = {};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {kMiss, kMiss};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {kMiss, kMiss};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexI32DuplicateBEarliestWins) {
@@ -148,8 +148,8 @@ TEST(ListIndexingTest, LookupIndexI32DuplicateBEarliestWins) {
   std::vector<int32_t> b = {7, 7, 8, 8};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {0, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {0, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexU64) {
@@ -157,8 +157,15 @@ TEST(ListIndexingTest, LookupIndexU64) {
   std::vector<uint64_t> b = {200, 300};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {kMiss, 0, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {kMiss, 0, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
+}
+
+TEST(ListIndexingTest, LookupIndexU32KeysReturnsU64Positions) {
+  auto node = MakeLookup(std::make_unique<ConstantListValueNode>(std::vector<uint32_t>{10, 20, 30}),
+                         std::make_unique<ConstantListValueNode>(std::vector<uint32_t>{30, 10}));
+  auto result = RunExpr(std::move(node));
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{1, kMiss, 0}));
 }
 
 TEST(ListIndexingTest, LookupIndexF64) {
@@ -166,8 +173,8 @@ TEST(ListIndexingTest, LookupIndexF64) {
   std::vector<double> b = {3.5, 1.5};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {1, kMiss, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {1, kMiss, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, LookupIndexString) {
@@ -175,56 +182,73 @@ TEST(ListIndexingTest, LookupIndexString) {
   std::vector<std::string> b = {"carol", "alice"};
   auto node = MakeLookup(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantListValueNode>(b));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {1, kMiss, 0, kMiss};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {1, kMiss, 0, kMiss};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, CompactPositionsBasic) {
   // raw = [3, MAX, 0, MAX, 2] -> positions = [0, 2, 4]
-  std::vector<uint32_t> raw = {3, kMiss, 0, kMiss, 2};
+  std::vector<uint64_t> raw = {3, kMiss, 0, kMiss, 2};
   auto node = MakeCompactPositions(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {0, 2, 4};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {0, 2, 4};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, CompactPositionsNoMiss) {
-  std::vector<uint32_t> raw = {5, 3, 2};
+  std::vector<uint64_t> raw = {5, 3, 2};
   auto node = MakeCompactPositions(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {0, 1, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {0, 1, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, CompactPositionsAllMiss) {
-  std::vector<uint32_t> raw = {kMiss, kMiss, kMiss};
+  std::vector<uint64_t> raw = {kMiss, kMiss, kMiss};
   auto node = MakeCompactPositions(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TEST(ListIndexingTest, CompactPositionsEmpty) {
-  std::vector<uint32_t> raw = {};
+  std::vector<uint64_t> raw = {};
   auto node = MakeCompactPositions(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TEST(ListIndexingTest, CompactIndexBasic) {
   // raw = [3, MAX, 0, MAX, 2] -> compact_idx = [3, 0, 2]
-  std::vector<uint32_t> raw = {3, kMiss, 0, kMiss, 2};
+  std::vector<uint64_t> raw = {3, kMiss, 0, kMiss, 2};
   auto node = MakeCompactIndex(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {3, 0, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {3, 0, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
 }
 
 TEST(ListIndexingTest, CompactIndexNoMiss) {
-  std::vector<uint32_t> raw = {5, 3, 2};
+  std::vector<uint64_t> raw = {5, 3, 2};
   auto node = MakeCompactIndex(std::make_unique<ConstantListValueNode>(raw));
   auto result = RunExpr(std::move(node));
-  std::vector<uint32_t> expect = {5, 3, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expect);
+  std::vector<uint64_t> expect = {5, 3, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expect);
+}
+
+TEST(ListIndexingTest, CompactPositionsRecognizes64BitHits) {
+  const std::vector<uint64_t> raw = {uint64_t{1} << 32, std::numeric_limits<uint32_t>::max(), uint64_t{1} << 63, kMiss,
+                                     kMiss - 1};
+  auto node = MakeCompactPositions(std::make_unique<ConstantListValueNode>(raw));
+  auto result = RunExpr(std::move(node));
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 2, 4}));
+}
+
+TEST(ListIndexingTest, CompactIndexPreserves64BitPositions) {
+  const std::vector<uint64_t> raw = {uint64_t{1} << 32, std::numeric_limits<uint32_t>::max(), uint64_t{1} << 63, kMiss,
+                                     kMiss - 1};
+  auto node = MakeCompactIndex(std::make_unique<ConstantListValueNode>(raw));
+  auto result = RunExpr(std::move(node));
+  const std::vector<uint64_t> expected = {raw[0], raw[1], raw[2], raw[4]};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListIndexingTest, GatherI32WithDefault) {
@@ -232,7 +256,7 @@ TEST(ListIndexingTest, GatherI32WithDefault) {
   // idx    = [2, MAX, 0, 1, MAX]
   // out    = [300, -1, 100, 200, -1]
   std::vector<int32_t> values = {100, 200, 300};
-  std::vector<uint32_t> idx = {2, kMiss, 0, 1, kMiss};
+  std::vector<uint64_t> idx = {2, kMiss, 0, 1, kMiss};
   auto node = MakeGather(std::make_unique<ConstantListValueNode>(values), std::make_unique<ConstantListValueNode>(idx),
                          std::make_unique<ConstantValueNode>(static_cast<int32_t>(-1)));
   auto result = RunExpr(std::move(node));
@@ -242,7 +266,7 @@ TEST(ListIndexingTest, GatherI32WithDefault) {
 
 TEST(ListIndexingTest, GatherF64WithDefault) {
   std::vector<double> values = {1.1, 2.2, 3.3};
-  std::vector<uint32_t> idx = {kMiss, 2, 0};
+  std::vector<uint64_t> idx = {kMiss, 2, 0};
   auto node = MakeGather(std::make_unique<ConstantListValueNode>(values), std::make_unique<ConstantListValueNode>(idx),
                          std::make_unique<ConstantValueNode>((-9.9)));
   auto result = RunExpr(std::move(node));
@@ -252,7 +276,7 @@ TEST(ListIndexingTest, GatherF64WithDefault) {
 
 TEST(ListIndexingTest, GatherStringWithDefault) {
   std::vector<std::string> values = {"foo", "bar", "baz"};
-  std::vector<uint32_t> idx = {1, kMiss, 0};
+  std::vector<uint64_t> idx = {1, kMiss, 0};
   auto node = MakeGather(std::make_unique<ConstantListValueNode>(values), std::make_unique<ConstantListValueNode>(idx),
                          std::make_unique<ConstantValueNode>(std::string("<none>")));
   auto result = RunExpr(std::move(node));
@@ -262,11 +286,29 @@ TEST(ListIndexingTest, GatherStringWithDefault) {
 
 TEST(ListIndexingTest, GatherEmptyIdx) {
   std::vector<int32_t> values = {1, 2, 3};
-  std::vector<uint32_t> idx = {};
+  std::vector<uint64_t> idx = {};
   auto node = MakeGather(std::make_unique<ConstantListValueNode>(values), std::make_unique<ConstantListValueNode>(idx),
                          std::make_unique<ConstantValueNode>(static_cast<int32_t>(0)));
   auto result = RunExpr(std::move(node));
   EXPECT_TRUE(std::get<std::vector<int32_t>>(result).empty());
+}
+
+TEST(ListIndexingTest, GatherDoesNotTruncate64BitPositions) {
+  const std::vector<uint64_t> idx = {1, uint64_t{1} << 32, (uint64_t{1} << 63) + 1,
+                                     std::numeric_limits<uint32_t>::max(), kMiss};
+  auto node =
+      MakeGather(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{100, 200}),
+                 std::make_unique<ConstantListValueNode>(idx), std::make_unique<ConstantValueNode>(int32_t{-1}));
+  auto result = RunExpr(std::move(node));
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{200, -1, -1, -1, -1}));
+}
+
+TEST(ListIndexingTest, GatherU32ValuesUsesU64Positions) {
+  auto node = MakeGather(std::make_unique<ConstantListValueNode>(std::vector<uint32_t>{100, 200}),
+                         std::make_unique<ConstantListValueNode>(std::vector<uint64_t>{1, kMiss, 0}),
+                         std::make_unique<ConstantValueNode>(uint32_t{42}));
+  auto result = RunExpr(std::move(node));
+  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), (std::vector<uint32_t>{200, 42, 100}));
 }
 
 // -----------------------------------------------------------------------------
@@ -389,7 +431,7 @@ TEST(ListIndexingTest, E2EJoinFilteredStringKeys) {
 
 // -----------------------------------------------------------------------------
 // Find: return the index of the first occurrence of `value` in the list.
-// Miss -> std::numeric_limits<uint32_t>::max() (kMiss), which naturally
+// Miss -> std::numeric_limits<uint64_t>::max(), which naturally
 // composes with GetAt (out-of-bounds -> zero-valued default).
 // -----------------------------------------------------------------------------
 
@@ -398,7 +440,7 @@ TEST(ListIndexingTest, FindI32Basic) {
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a),
                        std::make_unique<ConstantValueNode>(static_cast<int32_t>(30)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindI32Miss) {
@@ -406,7 +448,7 @@ TEST(ListIndexingTest, FindI32Miss) {
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a),
                        std::make_unique<ConstantValueNode>(static_cast<int32_t>(99)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindI32DuplicateReturnsFirst) {
@@ -414,7 +456,7 @@ TEST(ListIndexingTest, FindI32DuplicateReturnsFirst) {
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a),
                        std::make_unique<ConstantValueNode>(static_cast<int32_t>(7)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 0U);
+  EXPECT_EQ(std::get<uint64_t>(result), 0U);
 }
 
 TEST(ListIndexingTest, FindEmptyList) {
@@ -422,7 +464,7 @@ TEST(ListIndexingTest, FindEmptyList) {
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a),
                        std::make_unique<ConstantValueNode>(static_cast<int32_t>(1)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindU64) {
@@ -430,14 +472,14 @@ TEST(ListIndexingTest, FindU64) {
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a),
                        std::make_unique<ConstantValueNode>(static_cast<uint64_t>(300)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindF64) {
   std::vector<double> a = {1.5, 2.5, 3.5};
   auto node = MakeFind(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantValueNode>(2.5));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 1U);
+  EXPECT_EQ(std::get<uint64_t>(result), 1U);
 }
 
 TEST(ListIndexingTest, FindString) {
@@ -445,7 +487,7 @@ TEST(ListIndexingTest, FindString) {
   auto node =
       MakeFind(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantValueNode>(std::string("carol")));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindStringMiss) {
@@ -453,7 +495,7 @@ TEST(ListIndexingTest, FindStringMiss) {
   auto node =
       MakeFind(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantValueNode>(std::string("zoe")));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 // E2E: scalar join == GetAt(values, Find(keys, k))
@@ -491,7 +533,7 @@ TEST(ListIndexingTest, FindSortedI32MidHit) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(30)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindSortedI32LeftBoundary) {
@@ -499,7 +541,7 @@ TEST(ListIndexingTest, FindSortedI32LeftBoundary) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(10)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 0U);
+  EXPECT_EQ(std::get<uint64_t>(result), 0U);
 }
 
 TEST(ListIndexingTest, FindSortedI32RightBoundary) {
@@ -507,7 +549,7 @@ TEST(ListIndexingTest, FindSortedI32RightBoundary) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(30)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindSortedI32MissBelow) {
@@ -515,7 +557,7 @@ TEST(ListIndexingTest, FindSortedI32MissBelow) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(5)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindSortedI32MissAbove) {
@@ -523,7 +565,7 @@ TEST(ListIndexingTest, FindSortedI32MissAbove) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(99)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindSortedI32MissInGap) {
@@ -531,7 +573,7 @@ TEST(ListIndexingTest, FindSortedI32MissInGap) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(15)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindSortedEmptyList) {
@@ -539,7 +581,7 @@ TEST(ListIndexingTest, FindSortedEmptyList) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(1)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindSortedI32DuplicatesReturnsFirst) {
@@ -548,7 +590,7 @@ TEST(ListIndexingTest, FindSortedI32DuplicatesReturnsFirst) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(20)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 1U);
+  EXPECT_EQ(std::get<uint64_t>(result), 1U);
 }
 
 TEST(ListIndexingTest, FindSortedU64) {
@@ -556,14 +598,14 @@ TEST(ListIndexingTest, FindSortedU64) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(static_cast<uint64_t>(300)));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindSortedF64) {
   std::vector<double> a = {1.5, 2.5, 3.5};
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a), std::make_unique<ConstantValueNode>(2.5));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 1U);
+  EXPECT_EQ(std::get<uint64_t>(result), 1U);
 }
 
 TEST(ListIndexingTest, FindSortedStringHit) {
@@ -572,7 +614,7 @@ TEST(ListIndexingTest, FindSortedStringHit) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(std::string("carol")));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), 2U);
+  EXPECT_EQ(std::get<uint64_t>(result), 2U);
 }
 
 TEST(ListIndexingTest, FindSortedStringMiss) {
@@ -580,7 +622,7 @@ TEST(ListIndexingTest, FindSortedStringMiss) {
   auto node = MakeFindSorted(std::make_unique<ConstantListValueNode>(a),
                              std::make_unique<ConstantValueNode>(std::string("zoe")));
   auto result = RunExpr(std::move(node));
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 // -----------------------------------------------------------------------------
@@ -590,7 +632,7 @@ TEST(ListIndexingTest, FindSortedStringMiss) {
 
 TEST(ListIndexingTest, FindMissEqualsKMiss) {
   auto result = RunExpr(MakeFindMiss());
-  EXPECT_EQ(std::get<uint32_t>(result), kMiss);
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ListIndexingTest, FindMissMatchesFindMiss) {
@@ -600,7 +642,7 @@ TEST(ListIndexingTest, FindMissMatchesFindMiss) {
                        std::make_unique<ConstantValueNode>(static_cast<int32_t>(99)));
   auto find_result = RunExpr(std::move(find));
   auto miss_result = RunExpr(MakeFindMiss());
-  EXPECT_EQ(std::get<uint32_t>(find_result), std::get<uint32_t>(miss_result));
+  EXPECT_EQ(std::get<uint64_t>(find_result), std::get<uint64_t>(miss_result));
 }
 
 TEST(ListIndexingTest, FindMissMatchesFindSortedMiss) {
@@ -609,7 +651,7 @@ TEST(ListIndexingTest, FindMissMatchesFindSortedMiss) {
                              std::make_unique<ConstantValueNode>(static_cast<int32_t>(99)));
   auto find_result = RunExpr(std::move(find));
   auto miss_result = RunExpr(MakeFindMiss());
-  EXPECT_EQ(std::get<uint32_t>(find_result), std::get<uint32_t>(miss_result));
+  EXPECT_EQ(std::get<uint64_t>(find_result), std::get<uint64_t>(miss_result));
 }
 
 // ---- Bucketize tests -------------------------------------------------------
@@ -627,9 +669,9 @@ std::unique_ptr<ExecNode> MakeBucketize(const std::vector<T>& values, const std:
 }
 
 template <typename T>
-std::vector<uint32_t> RunBucketize(const std::vector<T>& values, const std::vector<T>& boundaries) {
+std::vector<uint64_t> RunBucketize(const std::vector<T>& values, const std::vector<T>& boundaries) {
   auto result = RunExpr(MakeBucketize(values, boundaries));
-  return std::get<std::vector<uint32_t>>(result);
+  return std::get<std::vector<uint64_t>>(result);
 }
 
 }  // namespace
@@ -638,7 +680,7 @@ TEST(ListIndexingTest, BucketizeBasicI32) {
   // boundaries = [10, 20, 30] -> 4 buckets: (-inf,10) [10,20) [20,30) [30,+inf)
   std::vector<int32_t> values = {5, 10, 15, 20, 25, 30, 35};
   std::vector<int32_t> boundaries = {10, 20, 30};
-  std::vector<uint32_t> expect = {0, 1, 1, 2, 2, 3, 3};
+  std::vector<uint64_t> expect = {0, 1, 1, 2, 2, 3, 3};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
 }
 
@@ -648,7 +690,7 @@ TEST(ListIndexingTest, BucketizeLeftClosedRightOpen) {
   std::vector<int64_t> values = {9, 10, 11, 19, 20, 21};
   std::vector<int64_t> boundaries = {10, 20};
   // Layout: (-inf,10)=0, [10,20)=1, [20,+inf)=2
-  std::vector<uint32_t> expect = {0, 1, 1, 1, 2, 2};
+  std::vector<uint64_t> expect = {0, 1, 1, 1, 2, 2};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
 }
 
@@ -657,7 +699,7 @@ TEST(ListIndexingTest, BucketizeOutOfRangeFallsToEndBuckets) {
   std::vector<int32_t> values = {-1000, 0, 100, 1000};
   std::vector<int32_t> boundaries = {0, 100};
   // Layout: (-inf,0)=0, [0,100)=1, [100,+inf)=2
-  std::vector<uint32_t> expect = {0, 1, 2, 2};
+  std::vector<uint64_t> expect = {0, 1, 2, 2};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
 }
 
@@ -665,7 +707,7 @@ TEST(ListIndexingTest, BucketizeEmptyBoundaries) {
   // No boundaries -> single (-inf,+inf) bucket -> everything is 0.
   std::vector<int32_t> values = {-1, 0, 1, 2, 3};
   std::vector<int32_t> boundaries = {};
-  std::vector<uint32_t> expect = {0, 0, 0, 0, 0};
+  std::vector<uint64_t> expect = {0, 0, 0, 0, 0};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
 }
 
@@ -679,7 +721,7 @@ TEST(ListIndexingTest, BucketizeFloat) {
   // Verify floating-point ordering and a value sitting exactly on a boundary.
   std::vector<double> values = {0.5, 1.0, 1.5, 2.5, 3.5};
   std::vector<double> boundaries = {1.0, 2.0, 3.0};
-  std::vector<uint32_t> expect = {0, 1, 1, 2, 3};
+  std::vector<uint64_t> expect = {0, 1, 1, 2, 3};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
 }
 
@@ -701,8 +743,13 @@ TEST(ListIndexingTest, BucketizeUnsigned) {
   // instantiates and registers correctly.
   std::vector<uint64_t> values = {0, 50, 100, 150, 200};
   std::vector<uint64_t> boundaries = {100, 200};
-  std::vector<uint32_t> expect = {0, 0, 1, 1, 2};
+  std::vector<uint64_t> expect = {0, 0, 1, 1, 2};
   EXPECT_EQ(RunBucketize(values, boundaries), expect);
+}
+
+TEST(ListIndexingTest, BucketizeU32ValuesReturnsU64Positions) {
+  EXPECT_EQ(RunBucketize(std::vector<uint32_t>{0, 10, 20, 30}, std::vector<uint32_t>{10, 20}),
+            (std::vector<uint64_t>{0, 1, 2, 2}));
 }
 
 // Internally Bucketize switches between a linear scan and std::upper_bound at
@@ -719,21 +766,21 @@ TEST(ListIndexingTest, BucketizeLinearAndBinaryPathsAgree) {
       boundaries.push_back(i * 10);
     }
     std::vector<int32_t> values;
-    std::vector<uint32_t> expect;
+    std::vector<uint64_t> expect;
     // below the smallest boundary
     values.push_back(0);
     expect.push_back(0);
     for (int i = 0; i < n_boundaries; ++i) {
       // exactly on the i-th boundary -> bucket i+1 (left-closed)
       values.push_back(boundaries[i]);
-      expect.push_back(static_cast<uint32_t>(i + 1));
+      expect.push_back(static_cast<uint64_t>(i + 1));
       // strictly between b[i] and b[i+1] -> bucket i+1
       values.push_back(boundaries[i] + 5);
-      expect.push_back(static_cast<uint32_t>(i + 1));
+      expect.push_back(static_cast<uint64_t>(i + 1));
     }
     // way above the top -> bucket n
     values.push_back(10 * n_boundaries + 1000);
-    expect.push_back(static_cast<uint32_t>(n_boundaries));
+    expect.push_back(static_cast<uint64_t>(n_boundaries));
     return std::make_pair(std::move(values), std::pair{std::move(boundaries), std::move(expect)});
   };
 

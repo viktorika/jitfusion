@@ -53,7 +53,7 @@ struct MakeValueVisitor {
 
   llvm::Value *operator()(const std::string &v) const {
     llvm::Constant *data_ptr = EmitStringPayloadGlobal(ctx_, v);
-    return BuildPtrLenStructConstant(ctx_, ctx_.complex_type.string_type, data_ptr, static_cast<uint32_t>(v.size()));
+    return BuildPtrLenStructConstant(ctx_, ctx_.complex_type.string_type, data_ptr, v.size());
   }
 };
 

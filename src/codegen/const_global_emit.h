@@ -25,6 +25,6 @@ template <typename ElemT>
 llvm::Constant *EmitTypedArrayGlobal(IRCodeGenContext &ctx, llvm::ArrayRef<ElemT> data, std::size_t alignment);
 
 llvm::Constant *BuildPtrLenStructConstant(IRCodeGenContext &ctx, llvm::StructType *struct_type,
-                                          llvm::Constant *data_ptr, uint32_t len);
+                                          llvm::Constant *data_ptr, uint64_t len);
 
 }  // namespace jitfusion

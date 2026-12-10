@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:01:48
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-09 17:06:28
+ * @Last Modified time: 2026-12-10 16:06:22
  */
 #include <algorithm>
 #include <cmath>
@@ -62,7 +62,7 @@ inline typename ListType::CElementType Min(ListType a) {
 }
 
 template <typename ListType>
-inline uint32_t CountDistinct(ListType a) {
+inline uint64_t CountDistinct(ListType a) {
   using Key = typename ListType::CElementType;
   std::unordered_set<Key, NumericKeyHash<Key>, NumericKeyEqual<Key>> unique_set(a.data, a.data + a.len);
   return unique_set.size();
@@ -94,15 +94,15 @@ inline uint32_t Popcount(uint32_t x) {
 #endif
 }
 
-uint32_t CountBits(U8ListStruct a) {
-  uint32_t cnt = 0;
-  uint32_t i = 0;
+uint64_t CountBits(U8ListStruct a) {
+  uint64_t cnt = 0;
+  uint64_t i = 0;
 
-  uint32_t batch_end = a.len & ~7U;
+  uint64_t batch_end = a.len & ~uint64_t{7};
   for (; i < batch_end; i += 8) {
     uint64_t val;
     memcpy(&val, a.data + i, 8);
-    cnt += static_cast<uint32_t>(Popcountll(val));
+    cnt += Popcountll(val);
   }
 
   for (; i < a.len; i++) {
@@ -186,39 +186,39 @@ Status InitMinFunc(FunctionRegistry *reg) {
 }
 
 Status InitCountDistinctFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU8List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU8List}, ValueType::kU64),
                                               reinterpret_cast<void *>(CountDistinct<U8ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI8List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI8List}, ValueType::kU64),
                                               reinterpret_cast<void *>(CountDistinct<I8ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU16List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU16List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<U16ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI16List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI16List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<I16ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU32List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU32List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<U32ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI32List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI32List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<I32ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU64List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kU64List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<U64ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI64List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kI64List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<I64ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kF32List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kF32List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<F32ListStruct>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kF64List}, ValueType::kU32),
+      reg->RegisterReadOnlyCFunc(FunctionSignature("CountDistinct", {ValueType::kF64List}, ValueType::kU64),
                                  reinterpret_cast<void *>(CountDistinct<F64ListStruct>)));
   return Status::OK();
 }
 
 Status InitCountBitsFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountBits", {ValueType::kU8List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountBits", {ValueType::kU8List}, ValueType::kU64),
                                               reinterpret_cast<void *>(CountBits)));
   return Status::OK();
 }
@@ -309,45 +309,46 @@ Status InitSortedMedianFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
-template <typename ListType>
-inline typename ListType::CElementType GetAt(ListType a, uint32_t index) {
+template <typename ListType, typename Index = uint64_t>
+inline typename ListType::CElementType GetAt(ListType a, Index index) {
   if (index >= a.len) {
     return typename ListType::CElementType{};
   }
   return a.data[index];
 }
 
-Status InitGetAtFunc(FunctionRegistry *reg) {
+template <typename Index>
+Status InitGetAtFunc(FunctionRegistry *reg, ValueType index_type) {
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU8List, ValueType::kU32}, ValueType::kU8),
-                                 reinterpret_cast<void *>(GetAt<U8ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU8List, index_type}, ValueType::kU8),
+                                 reinterpret_cast<void *>(GetAt<U8ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI8List, ValueType::kU32}, ValueType::kI8),
-                                 reinterpret_cast<void *>(GetAt<I8ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI8List, index_type}, ValueType::kI8),
+                                 reinterpret_cast<void *>(GetAt<I8ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU16List, ValueType::kU32}, ValueType::kU16),
-                                 reinterpret_cast<void *>(GetAt<U16ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU16List, index_type}, ValueType::kU16),
+                                 reinterpret_cast<void *>(GetAt<U16ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI16List, ValueType::kU32}, ValueType::kI16),
-                                 reinterpret_cast<void *>(GetAt<I16ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI16List, index_type}, ValueType::kI16),
+                                 reinterpret_cast<void *>(GetAt<I16ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU32List, ValueType::kU32}, ValueType::kU32),
-                                 reinterpret_cast<void *>(GetAt<U32ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU32List, index_type}, ValueType::kU32),
+                                 reinterpret_cast<void *>(GetAt<U32ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI32List, ValueType::kU32}, ValueType::kI32),
-                                 reinterpret_cast<void *>(GetAt<I32ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI32List, index_type}, ValueType::kI32),
+                                 reinterpret_cast<void *>(GetAt<I32ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU64List, ValueType::kU32}, ValueType::kU64),
-                                 reinterpret_cast<void *>(GetAt<U64ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kU64List, index_type}, ValueType::kU64),
+                                 reinterpret_cast<void *>(GetAt<U64ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI64List, ValueType::kU32}, ValueType::kI64),
-                                 reinterpret_cast<void *>(GetAt<I64ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kI64List, index_type}, ValueType::kI64),
+                                 reinterpret_cast<void *>(GetAt<I64ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kF32List, ValueType::kU32}, ValueType::kF32),
-                                 reinterpret_cast<void *>(GetAt<F32ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kF32List, index_type}, ValueType::kF32),
+                                 reinterpret_cast<void *>(GetAt<F32ListStruct, Index>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kF64List, ValueType::kU32}, ValueType::kF64),
-                                 reinterpret_cast<void *>(GetAt<F64ListStruct>)));
+      reg->RegisterReadOnlyCFunc(FunctionSignature("GetAt", {ValueType::kF64List, index_type}, ValueType::kF64),
+                                 reinterpret_cast<void *>(GetAt<F64ListStruct, Index>)));
   return Status::OK();
 }
 
@@ -383,7 +384,8 @@ Status InitListAggregationFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(InitMinFunc(reg));
   JF_RETURN_NOT_OK(InitCountDistinctFunc(reg));
   JF_RETURN_NOT_OK(InitCountBitsFunc(reg));
-  JF_RETURN_NOT_OK(InitGetAtFunc(reg));
+  JF_RETURN_NOT_OK(InitGetAtFunc<uint64_t>(reg, ValueType::kU64));
+  JF_RETURN_NOT_OK(InitGetAtFunc<uint32_t>(reg, ValueType::kU32));
   JF_RETURN_NOT_OK(InitAvgFunc(reg));
   JF_RETURN_NOT_OK(InitMedianFunc(reg));
   JF_RETURN_NOT_OK(InitSortedMedianFunc(reg));

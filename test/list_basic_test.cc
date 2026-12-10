@@ -73,7 +73,7 @@ TEST(FunctionTest, LenTest) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), l.size());
+  EXPECT_EQ(std::get<uint64_t>(result), l.size());
 }
 
 TEST(FunctionTest, SortAscTest1) {

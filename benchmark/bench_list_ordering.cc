@@ -1,8 +1,8 @@
 /*
- * @Author: victorika 
- * @Date: 2026-12-08 11:46:06 
- * @Last Modified by:   victorika 
- * @Last Modified time: 2026-12-08 11:46:06 
+ * @Author: victorika
+ * @Date: 2026-12-08 11:46:06
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-10 17:29:31
  */
 #include <algorithm>
 #include <cmath>
@@ -64,7 +64,7 @@ void BenchmarkOrderingKernel(benchmark::State& state, const char* func_name, Val
     state.SkipWithError("kernel lookup failed");
     return;
   }
-  ListType input{values.data(), static_cast<uint32_t>(values.size())};
+  ListType input{values.data(), values.size()};
 
   if (is_sort) {
     auto kernel = reinterpret_cast<ListType (*)(ListType, void*)>(implementation.c_func_ptr);

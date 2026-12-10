@@ -104,6 +104,8 @@ class BatchExecEngine {
   // FunctionRegistry.
   //
   // Compatibility contract (same as ExecEngine):
+  //   * String/list lengths, group IDs, and position indices use the u64 ABI.
+  //     Artifacts from format version 2 are rejected and must be recompiled.
   //   * LLVM version / target triple / CPU must match exactly by
   //     default. Individual checks can be relaxed through
   //     LoadCompiledOptions if the caller knows the divergence is

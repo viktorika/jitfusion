@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-10 17:28:57
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -28,7 +28,84 @@ void StoreI32ListCopy(void* output, athena::I32ListStruct value) {
   static_cast<std::vector<int32_t>*>(output)->assign(value.data, value.data + value.len);
 }
 
+struct GroupOutput {
+  std::vector<uint64_t> ids;
+  std::vector<int64_t> sums;
+  uint64_t count = 0;
+};
+
+void StoreGroupIDs(void* output, athena::U64ListStruct value) {
+  static_cast<GroupOutput*>(output)->ids.assign(value.data, value.data + value.len);
+}
+
+void StoreGroupSums(void* output, athena::I64ListStruct value) {
+  static_cast<GroupOutput*>(output)->sums.assign(value.data, value.data + value.len);
+}
+
+void StoreGroupCount(void* output, uint64_t value) { static_cast<GroupOutput*>(output)->count = value; }
+
 }  // namespace
+
+TEST(ComplexTest, PipelineUses64BitGroupIDs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterStoreCFunc(FunctionSignature("store_ids", {ValueType::kPtr, ValueType::kU64List}, ValueType::kVoid),
+                               reinterpret_cast<void*>(StoreGroupIDs), 1)
+          .ok());
+  ASSERT_TRUE(registry
+                  ->RegisterStoreCFunc(
+                      FunctionSignature("store_sums", {ValueType::kPtr, ValueType::kI64List}, ValueType::kVoid),
+                      reinterpret_cast<void*>(StoreGroupSums), 1)
+                  .ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterStoreCFunc(FunctionSignature("store_count", {ValueType::kPtr, ValueType::kU64}, ValueType::kVoid),
+                               reinterpret_cast<void*>(StoreGroupCount), 1)
+          .ok());
+  AthenaPipeline pipeline;
+  const std::string code = R"(
+    ids = GroupIndex([3, 1, 3]);
+    sums = GroupSum([10, 20, 30], ids);
+    store_ids(output, ids);
+    store_sums(output, sums);
+    store_count(output, GroupCount(ids));
+  )";
+  auto status = pipeline.Compile({code}, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  athena::ExecContext ctx(4096);
+  GroupOutput output;
+  status = pipeline.Execute(ctx, nullptr, &output);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(output.ids, (std::vector<uint64_t>{0, 1, 0}));
+  EXPECT_EQ(output.sums, (std::vector<int64_t>{40, 20}));
+  EXPECT_EQ(output.count, 2U);
+}
+
+TEST(ComplexTest, PipelineUses64BitLookupPositions) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterStoreCFunc(FunctionSignature("store", {ValueType::kPtr, ValueType::kI32List}, ValueType::kVoid),
+                               reinterpret_cast<void*>(StoreI32ListCopy), 1)
+          .ok());
+  AthenaPipeline pipeline;
+  const std::string code = R"(
+    raw = ListLookupIndex([10, 20, 30, 40], [30, 10]);
+    idx = ListCompactIndex(raw);
+    values = ListGather([300, 100], idx, -1);
+    store(output, values);
+  )";
+  auto status = pipeline.Compile({code}, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  athena::ExecContext ctx(4096);
+  std::vector<int32_t> output;
+  status = pipeline.Execute(ctx, nullptr, &output);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(output, (std::vector<int32_t>{100, 300}));
+}
 
 TEST(MixTest, Test1) {
   AthenaExpression athena;

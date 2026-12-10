@@ -98,12 +98,13 @@ using ConstantListValueType =
                  std::vector<uint8_t>, std::vector<uint16_t>, std::vector<uint32_t>, std::vector<uint64_t>,
                  std::vector<float>, std::vector<double>, std::vector<std::string>>;
 
+// String/list lengths are 64-bit. All callbacks must use this ABI.
 struct StringStruct {
   using CElementType = char;
   static constexpr ValueType kElementType = ValueType::kI8;
   static constexpr uint32_t kElementSize = sizeof(char);
   char* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct U8ListStruct {
@@ -111,7 +112,7 @@ struct U8ListStruct {
   static constexpr ValueType kElementType = ValueType::kU8;
   static constexpr uint32_t kElementSize = sizeof(uint8_t);
   uint8_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct U16ListStruct {
@@ -119,7 +120,7 @@ struct U16ListStruct {
   static constexpr ValueType kElementType = ValueType::kU16;
   static constexpr uint32_t kElementSize = sizeof(uint16_t);
   uint16_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct U32ListStruct {
@@ -127,7 +128,7 @@ struct U32ListStruct {
   static constexpr ValueType kElementType = ValueType::kU32;
   static constexpr uint32_t kElementSize = sizeof(uint32_t);
   uint32_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct U64ListStruct {
@@ -135,7 +136,7 @@ struct U64ListStruct {
   static constexpr ValueType kElementType = ValueType::kU64;
   static constexpr uint32_t kElementSize = sizeof(uint64_t);
   uint64_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct I8ListStruct {
@@ -143,7 +144,7 @@ struct I8ListStruct {
   static constexpr ValueType kElementType = ValueType::kI8;
   static constexpr uint32_t kElementSize = sizeof(int8_t);
   int8_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct I16ListStruct {
@@ -151,7 +152,7 @@ struct I16ListStruct {
   static constexpr ValueType kElementType = ValueType::kI16;
   static constexpr uint32_t kElementSize = sizeof(int16_t);
   int16_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct I32ListStruct {
@@ -159,7 +160,7 @@ struct I32ListStruct {
   static constexpr ValueType kElementType = ValueType::kI32;
   static constexpr uint32_t kElementSize = sizeof(int32_t);
   int32_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct I64ListStruct {
@@ -167,7 +168,7 @@ struct I64ListStruct {
   static constexpr ValueType kElementType = ValueType::kI64;
   static constexpr uint32_t kElementSize = sizeof(int64_t);
   int64_t* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct F32ListStruct {
@@ -175,7 +176,7 @@ struct F32ListStruct {
   static constexpr ValueType kElementType = ValueType::kF32;
   static constexpr uint32_t kElementSize = sizeof(float);
   float* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct F64ListStruct {
@@ -183,7 +184,7 @@ struct F64ListStruct {
   static constexpr ValueType kElementType = ValueType::kF64;
   static constexpr uint32_t kElementSize = sizeof(double);
   double* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 struct StringListStruct {
@@ -191,7 +192,7 @@ struct StringListStruct {
   static constexpr ValueType kElementType = ValueType::kStringList;
   static constexpr uint32_t kElementSize = sizeof(StringStruct);
   StringStruct* data;
-  uint32_t len;
+  uint64_t len;
 };
 
 using RetType = std::variant<uint8_t, uint16_t, uint32_t, uint64_t, int8_t, int16_t, int32_t, int64_t, float, double,

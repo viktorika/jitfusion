@@ -2,13 +2,11 @@
  * @Author: victorika
  * @Date: 2025-01-24 10:40:25
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-03 16:37:07
+ * @Last Modified time: 2026-12-10 17:29:43
  */
 #include <cmath>
 #include <cstdint>
 #include <memory>
-#include <numeric>
-#include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -450,7 +448,7 @@ TEST(FunctionTest, StringLenTest) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), l.length());
+  EXPECT_EQ(std::get<uint64_t>(result), l.length());
 }
 
 TEST(FunctionTest, StringContainsFoundTest) {
