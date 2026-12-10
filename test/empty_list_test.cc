@@ -2,8 +2,9 @@
  * @Author: victorika
  * @Date: 2026-04-27 16:16:22
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-27 16:16:22
+ * @Last Modified time: 2026-12-10 11:16:07
  */
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -131,6 +132,71 @@ TEST(EmptyListRuntimeTest, ListConcatEmptyWithNonEmpty) {
   EXPECT_EQ(std::get<std::vector<int32_t>>(result), expected);
 }
 
+TEST(EmptyListRuntimeTest, ListConcatNonEmptyWithEmpty) {
+  auto lhs = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
+  auto rhs = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{}));
+  RetType result;
+  ASSERT_TRUE(RunExpr(MakeListListCall("ListConcat", std::move(lhs), std::move(rhs)), &result).ok());
+  std::vector<int32_t> expected = {1, 2, 3};
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), expected);
+}
+
+TEST(EmptyListRuntimeTest, ListConcatNullEmptyInputs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature signature("ListConcat", {ValueType::kI32List, ValueType::kI32List}, ValueType::kI32List);
+  FunctionStructure function;
+  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
+  using ConcatFunc = I32ListStruct (*)(I32ListStruct, I32ListStruct, void*);
+  auto concat = reinterpret_cast<ConcatFunc>(function.c_func_ptr);
+  std::vector<int32_t> values = {1, 2, 3};
+  I32ListStruct empty{nullptr, 0};
+  I32ListStruct nonempty{values.data(), static_cast<uint32_t>(values.size())};
+  for (int mode : {0, 1, 2}) {
+    SCOPED_TRACE(mode);
+    ExecContext ctx(4096);
+    const auto result = concat(mode == 2 ? nonempty : empty, mode == 1 ? nonempty : empty, &ctx);
+    ASSERT_EQ(result.len, mode == 0 ? 0U : nonempty.len);
+    if (mode == 0) {
+      EXPECT_EQ(result.data, nullptr);
+    } else {
+      ASSERT_NE(result.data, nullptr);
+      EXPECT_EQ(std::vector<int32_t>(result.data, result.data + result.len), values);
+    }
+    EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
+  }
+}
+
+TEST(EmptyListRuntimeTest, StringListConcatNullEmptyInputs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature signature("ListConcat", {ValueType::kStringList, ValueType::kStringList}, ValueType::kStringList);
+  FunctionStructure function;
+  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
+  using ConcatFunc = StringListStruct (*)(StringListStruct, StringListStruct, void*);
+  auto concat = reinterpret_cast<ConcatFunc>(function.c_func_ptr);
+  std::vector<std::string> values = {"first", "second"};
+  std::array<StringStruct, 2> strings = {{{values[0].data(), static_cast<uint32_t>(values[0].size())},
+                                          {values[1].data(), static_cast<uint32_t>(values[1].size())}}};
+  StringListStruct empty{nullptr, 0};
+  StringListStruct nonempty{strings.data(), static_cast<uint32_t>(strings.size())};
+  for (int mode : {0, 1, 2}) {
+    SCOPED_TRACE(mode);
+    ExecContext ctx(4096);
+    const auto result = concat(mode == 2 ? nonempty : empty, mode == 1 ? nonempty : empty, &ctx);
+    ASSERT_EQ(result.len, mode == 0 ? 0U : nonempty.len);
+    if (mode == 0) {
+      EXPECT_EQ(result.data, nullptr);
+    } else {
+      ASSERT_NE(result.data, nullptr);
+      for (uint32_t i = 0; i < result.len; ++i) {
+        EXPECT_EQ(std::string(result.data[i].data, result.data[i].len), values[i]);
+      }
+    }
+    EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
+  }
+}
+
 TEST(EmptyListRuntimeTest, SortAscEmptyList) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{}));
   RetType result;
@@ -256,6 +322,40 @@ TEST(EmptyListRuntimeTest, StringConcatEmptyWithNonEmpty) {
   RetType result;
   ASSERT_TRUE(RunExpr(std::move(expr), &result).ok());
   EXPECT_EQ(std::get<std::string>(result), "hello");
+}
+
+TEST(EmptyListRuntimeTest, StringConcatNonEmptyWithEmpty) {
+  auto a = std::unique_ptr<ExecNode>(new ConstantValueNode(std::string{"hello"}));
+  auto b = std::unique_ptr<ExecNode>(new ConstantValueNode(std::string{}));
+  RetType result;
+  ASSERT_TRUE(RunExpr(MakeListListCall("StringConcat", std::move(a), std::move(b)), &result).ok());
+  EXPECT_EQ(std::get<std::string>(result), "hello");
+}
+
+TEST(EmptyListRuntimeTest, StringConcatNullEmptyInputs) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  FunctionSignature signature("StringConcat", {ValueType::kString, ValueType::kString}, ValueType::kString);
+  FunctionStructure function;
+  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
+  using ConcatFunc = StringStruct (*)(StringStruct, StringStruct, void*);
+  auto concat = reinterpret_cast<ConcatFunc>(function.c_func_ptr);
+  std::string value = "hello";
+  StringStruct empty{nullptr, 0};
+  StringStruct nonempty{value.data(), static_cast<uint32_t>(value.size())};
+  for (int mode : {0, 1, 2}) {
+    SCOPED_TRACE(mode);
+    ExecContext ctx(4096);
+    const auto result = concat(mode == 2 ? nonempty : empty, mode == 1 ? nonempty : empty, &ctx);
+    ASSERT_EQ(result.len, mode == 0 ? 0U : nonempty.len);
+    if (mode == 0) {
+      EXPECT_EQ(result.data, nullptr);
+    } else {
+      ASSERT_NE(result.data, nullptr);
+      EXPECT_EQ(std::string(result.data, result.len), value);
+    }
+    EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
+  }
 }
 
 }  // namespace jitfusion
