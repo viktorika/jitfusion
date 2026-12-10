@@ -756,6 +756,17 @@ TEST(ListGroupTest, GroupSumSugarI64) {
   EXPECT_EQ(std::get<std::vector<int64_t>>(result), expected);
 }
 
+TEST(ListGroupTest, GroupSumSugarI64ValidBoundarySums) {
+  const int64_t min = std::numeric_limits<int64_t>::min();
+  const int64_t max = std::numeric_limits<int64_t>::max();
+  auto keys = std::make_unique<ConstantListValueNode>(std::vector<int32_t>{0, 1, 0, 1, 2, 2});
+  auto values = std::make_unique<ConstantListValueNode>(std::vector<int64_t>{max - 1, min + 1, 1, -1, min, max});
+  RetType result;
+  ASSERT_TRUE(RunGroupSum(MakeGroupSumSugarCall(std::move(values), std::move(keys)), &result).ok());
+  const std::vector<int64_t> expected = {max, min, -1};
+  EXPECT_EQ(std::get<std::vector<int64_t>>(result), expected);
+}
+
 TEST(ListGroupTest, GroupSumSugarU8) {
   auto keys = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{0, 1, 0, 2, 1}));
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint8_t>{250, 200, 100, 50, 150}));
@@ -774,6 +785,16 @@ TEST(ListGroupTest, GroupSumSugarU64Large) {
   ASSERT_TRUE(RunGroupSum(MakeGroupSumSugarCall(std::move(values), std::move(keys)), &result).ok());
   // Group 0 sums exactly to UINT64_MAX.
   std::vector<uint64_t> expected = {0xFFFFFFFFFFFFFFFFULL, 42ULL};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
+}
+
+TEST(ListGroupTest, GroupSumSugarU64ModuloWraparound) {
+  const uint64_t max = std::numeric_limits<uint64_t>::max();
+  auto keys = std::make_unique<ConstantListValueNode>(std::vector<int32_t>{0, 1, 0, 1});
+  auto values = std::make_unique<ConstantListValueNode>(std::vector<uint64_t>{max, max, 1, 2});
+  RetType result;
+  ASSERT_TRUE(RunGroupSum(MakeGroupSumSugarCall(std::move(values), std::move(keys)), &result).ok());
+  const std::vector<uint64_t> expected = {0, 1};
   EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
