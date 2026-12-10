@@ -316,6 +316,40 @@ artifacts referencing the former scalar string-cast symbols must be
 recompiled before loading with the updated registry. List-cast symbols are
 unchanged, but saved code uses the updated parsing behavior when loaded.
 
+## String/List Lengths
+
+`StringStruct` and every `*ListStruct` use `uint64_t len`; LLVM represents
+these values as `{ptr, i64}`. `Len`, `StringLen`, `CountDistinct`,
+`CountBits`, and `GroupCount` return `u64`. `Truncate` and `GetAt` accept
+`u64` arguments and retain their `u32` overloads. Scalar `Find` and
+`FindSorted` return `u64`; `FindMiss()` returns `UINT64_MAX`.
+
+Caller-provided lengths must describe valid buffers. All intermediate and
+result lengths must fit in `uint64_t`, and allocation byte sizes must fit in
+`size_t`, including the arena's alignment overhead. `CountBits` requires a
+bitmap byte length no greater than `UINT64_MAX / 8`.
+
+Extreme size violations are unsupported. There are no dedicated checks for
+length or allocation-byte-size overflow, nor a guaranteed `RuntimeError`.
+Violations can cause crashes or memory corruption rather than a clean failure.
+There is no allocation-failure recovery or guarantee that an enormous
+allocation will succeed.
+
+Group IDs use `u64`: `GroupIndex` returns `u64list`, and `GroupCount`,
+`GroupKeys`, `GroupSum`, `GroupMax`, `GroupMin`, and `GroupAvg` consume it.
+Existing explicit `u32list` group IDs must be converted to `u64list`.
+Position indices also use `u64`: `ListLookupIndex`,
+`ListCompactPositions`, `ListCompactIndex`, and `Bucketize` return
+`u64list`; the compact functions and `ListGather` consume `u64list` positions.
+Existing explicit `u32list` positions must be converted to `u64list`.
+Lookup-list and scalar lookup misses share `FindMiss()` (`UINT64_MAX`);
+`UINT32_MAX` is no longer a miss sentinel.
+
+This is a C ABI change even on 64-bit targets where the native structures
+remain 16 bytes. Rebuild all code and registered callbacks using these
+structures. Compiled artifacts now use format version 3; artifacts saved
+with the old 32-bit length, group-ID, or position-index ABI are rejected and must be recompiled.
+
 ## Batch compilation
 
 If you have many small expressions that all operate on the same inputs, you can compile them together into a single LLVM module with `BatchExecEngine`. All functions share the same JIT engine, so they use fewer memory pages and are slightly faster to initialize overall than compiling each expression in its own `ExecEngine`.
@@ -449,8 +483,9 @@ or floating-point exception tracking.
 **Upgrade note:** the default has changed from `kFast` to `kStrict`. New
 compilations may therefore produce different floating-point results. Set
 `opt.fp_math_mode = FPMathMode::kFast` explicitly to retain the previous
-default's allowance for fusion. The enum values and compiled-artifact format
-are unchanged. `LoadCompiled` executes the saved machine code and restores
+default's allowance for fusion. The enum values are unchanged; the separate
+64-bit length, group-ID, and position-index upgrades require artifact format version 3. `LoadCompiled`
+executes the saved machine code and restores
 its recorded mode; a constructor option or the new default does not alter
 that code. Recompile and save the expression again to apply a different mode.
 

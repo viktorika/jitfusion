@@ -224,7 +224,7 @@ TEST(FunctionTest, CountDistinctTest1) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 4U);
+  EXPECT_EQ(std::get<uint64_t>(result), 4U);
 }
 
 TEST(FunctionTest, CountDistinctTest2) {
@@ -240,7 +240,7 @@ TEST(FunctionTest, CountDistinctTest2) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 3U);
+  EXPECT_EQ(std::get<uint64_t>(result), 3U);
 }
 
 TEST(FunctionTest, CountDistinctTest3) {
@@ -256,7 +256,7 @@ TEST(FunctionTest, CountDistinctTest3) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 4U);
+  EXPECT_EQ(std::get<uint64_t>(result), 4U);
 }
 
 TEST(FunctionTest, CountBitsTest1) {
@@ -272,7 +272,7 @@ TEST(FunctionTest, CountBitsTest1) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 12U);
+  EXPECT_EQ(std::get<uint64_t>(result), 12U);
 }
 
 TEST(FunctionTest, AvgTest1) {

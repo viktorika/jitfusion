@@ -142,7 +142,8 @@ struct ArtifactHeader {
 // change that breaks byte-level compatibility with existing readers.
 // Purely additive changes via the extension area do NOT require a
 // version bump.
-constexpr std::uint32_t kArtifactFormatVersion = 2;
+// Version 3 changes string/list lengths, group IDs, and position indices from u32 to u64 in the JIT ABI.
+constexpr std::uint32_t kArtifactFormatVersion = 3;
 
 // Serialize `header` + `object_bytes` into a self-contained JFCA
 // blob. Appends to `*out` (does not clear), matching std::string's

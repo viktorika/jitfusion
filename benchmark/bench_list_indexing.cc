@@ -9,9 +9,9 @@
 // Kernel overview:
 //   ListLookupIndex(a, b)              : for each element in a, find its first
 //                                        occurrence in b, return the position
-//                                        (u32max on miss). Built on a hash
+//                                        (u64max on miss). Built on a hash
 //                                        table over b.
-//   ListCompactPositions(raw)          : given a U32 list produced by
+//   ListCompactPositions(raw)          : given a U64 list produced by
 //                                        ListLookupIndex, return the positions
 //                                        in `a` that hit (i.e. the indices
 //                                        themselves, filtered by "not miss").
@@ -76,15 +76,15 @@ void BM_Execute_ListLookupIndex(benchmark::State& state) {
 }
 BENCHMARK(BM_Execute_ListLookupIndex)->Arg(256)->Arg(4096);
 
-// Build a raw U32 list that alternates between a hit (some valid index) and
-// a miss (u32max) — matches the expected shape of a ListLookupIndex output and
+// Build a raw U64 list that alternates between a hit (some valid index) and
+// a miss (u64max) — matches the expected shape of a ListLookupIndex output and
 // lets the compact kernel do real work.
 std::unique_ptr<ExecNode> MakeRawLookupList(int len) {
-  std::vector<uint32_t> raw;
+  std::vector<uint64_t> raw;
   raw.reserve(len);
-  constexpr uint32_t kMiss = std::numeric_limits<uint32_t>::max();
+  constexpr uint64_t kMiss = std::numeric_limits<uint64_t>::max();
   for (int i = 0; i < len; ++i) {
-    raw.push_back((i & 1) == 0 ? static_cast<uint32_t>(i / 2) : kMiss);
+    raw.push_back((i & 1) == 0 ? static_cast<uint64_t>(i / 2) : kMiss);
   }
   return std::unique_ptr<ExecNode>(new ConstantListValueNode(std::move(raw)));
 }
@@ -133,18 +133,18 @@ void BM_Execute_ListCompactIndex(benchmark::State& state) {
 }
 BENCHMARK(BM_Execute_ListCompactIndex)->Arg(256)->Arg(4096);
 
-// ListGather(values<i64>, idx<u32>, default<i64>). `idx` is arranged so
+// ListGather(values<i64>, idx<u64>, default<i64>). `idx` is arranged so
 // every lookup hits (j < values.len) — the common hot path.
 void BM_Execute_ListGather(benchmark::State& state) {
   const int len = static_cast<int>(state.range(0));
   auto reg = MakeRegistry();
   std::vector<int64_t> values;
-  std::vector<uint32_t> idx;
+  std::vector<uint64_t> idx;
   values.reserve(len);
   idx.reserve(len);
   for (int i = 0; i < len; ++i) {
     values.push_back(i * 10);
-    idx.push_back(static_cast<uint32_t>(len - 1 - i));  // reverse permutation
+    idx.push_back(static_cast<uint64_t>(len - 1 - i));  // reverse permutation
   }
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(new ConstantListValueNode(std::move(values)));

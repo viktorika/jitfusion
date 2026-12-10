@@ -48,79 +48,79 @@ TEST(ListGroupTest, GroupIndexEmptyI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TEST(ListGroupTest, GroupIndexAllSameI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{7, 7, 7, 7}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 0, 0, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 0, 0, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexAllDistinctI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{10, 20, 30, 40, 50}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 2, 3, 4};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 2, 3, 4};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexInterleavedI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{3, 1, 4, 1, 5, 3, 5, 3}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 2, 1, 3, 0, 3, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 2, 1, 3, 0, 3, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexSingleElementI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{42}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexU8) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint8_t>{2, 2, 5, 2, 5, 9}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 0, 1, 0, 1, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 0, 1, 0, 1, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexI8Negatives) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int8_t>{-1, -2, -1, -3, -2}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexU16) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint16_t>{100, 200, 100, 300}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexI16) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int16_t>{-1000, 1000, -1000}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexU32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{1U, 1U, 2U}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 0, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 0, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexU64Large) {
@@ -128,24 +128,24 @@ TEST(ListGroupTest, GroupIndexU64Large) {
       new ConstantListValueNode(std::vector<uint64_t>{0xFFFFFFFFFFFFFFFFULL, 1ULL, 0xFFFFFFFFFFFFFFFFULL, 1ULL, 2ULL}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 1, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 1, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexI64) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int64_t>{-9LL, 9LL, -9LL, 0LL}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexF32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<float>{1.5F, 2.5F, 1.5F, 3.5F, 2.5F}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexF64) {
@@ -153,8 +153,8 @@ TEST(ListGroupTest, GroupIndexF64) {
       std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<double>{3.14, 2.72, 3.14, 1.41, 2.72, 3.14}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexString) {
@@ -162,23 +162,23 @@ TEST(ListGroupTest, GroupIndexString) {
       new ConstantListValueNode(std::vector<std::string>{"apple", "banana", "apple", "cherry", "banana", "apple"}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexStringEmpty) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<std::string>{}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TEST(ListGroupTest, GroupIndexStringWithEmptyStrings) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<std::string>{"", "a", "", "b", "a", ""}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1, 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1, 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexStringDifferentLengths) {
@@ -186,15 +186,15 @@ TEST(ListGroupTest, GroupIndexStringDifferentLengths) {
       std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<std::string>{"ab", "abc", "ab", "abcd", "abc"}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  std::vector<uint32_t> expected = {0, 1, 0, 2, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  std::vector<uint64_t> expected = {0, 1, 0, 2, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TEST(ListGroupTest, GroupIndexResultLenMatchesInputLen) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{5, 5, 5, 5, 5, 5, 5}));
   RetType result;
   ASSERT_TRUE(RunGroupIndex(MakeGroupIndexCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result).size(), 7U);
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result).size(), 7U);
 }
 
 namespace {
@@ -227,35 +227,35 @@ TEST(ListGroupTest, GroupCountEmptyI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 0U);
+  EXPECT_EQ(std::get<uint64_t>(result), 0U);
 }
 
 TEST(ListGroupTest, GroupCountSingleElementI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{42}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 1U);
+  EXPECT_EQ(std::get<uint64_t>(result), 1U);
 }
 
 TEST(ListGroupTest, GroupCountAllSameI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{7, 7, 7, 7}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 1U);
+  EXPECT_EQ(std::get<uint64_t>(result), 1U);
 }
 
 TEST(ListGroupTest, GroupCountAllDistinctI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{10, 20, 30, 40, 50}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 5U);
+  EXPECT_EQ(std::get<uint64_t>(result), 5U);
 }
 
 TEST(ListGroupTest, GroupCountInterleavedI32) {
   auto list = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{3, 1, 4, 1, 5, 3, 5, 3}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 4U);
+  EXPECT_EQ(std::get<uint64_t>(result), 4U);
 }
 
 TEST(ListGroupTest, GroupCountString) {
@@ -263,7 +263,42 @@ TEST(ListGroupTest, GroupCountString) {
       new ConstantListValueNode(std::vector<std::string>{"apple", "banana", "apple", "cherry", "banana", "apple"}));
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
-  EXPECT_EQ(std::get<uint32_t>(result), 3U);
+  EXPECT_EQ(std::get<uint64_t>(result), 3U);
+}
+
+TEST(ListGroupTest, GroupKernelsAccept64BitIDsWithBothCountWidths) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char *name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (bool wide_count : {false, true}) {
+      SCOPED_TRACE(wide_count);
+      std::vector<std::unique_ptr<ExecNode>> args;
+      args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{10, 20, 30}));
+      args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint64_t>{0, 1, 0}));
+      if (wide_count) {
+        args.emplace_back(std::make_unique<ConstantValueNode>(uint64_t{2}));
+      } else {
+        args.emplace_back(std::make_unique<ConstantValueNode>(uint32_t{2}));
+      }
+      std::unique_ptr<ExecNode> expr = std::make_unique<FunctionNode>(name, std::move(args));
+      ExecEngine engine;
+      auto status = engine.Compile(expr, registry);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      RetType result;
+      status = engine.Execute(nullptr, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      const std::string function_name(name);
+      if (function_name == "GroupSum") {
+        EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20}));
+      } else if (function_name == "GroupAvg") {
+        EXPECT_EQ(std::get<std::vector<double>>(result), (std::vector<double>{20, 20}));
+      } else {
+        const int32_t first = function_name == "GroupMax" ? 30 : 10;
+        EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{first, 20}));
+      }
+    }
+  }
 }
 
 namespace {
@@ -459,7 +494,7 @@ TEST(ListGroupTest, GroupKeysLenMismatchReturnsError) {
   // keys has 4 elements, group_index has 3 -> must surface a runtime error
   // instead of silently truncating.
   auto keys = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 1, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(keys));
   args.emplace_back(std::move(bad_group_index));
@@ -622,7 +657,7 @@ TEST(ListGroupTest, GroupKeysSugarLenMismatchReturnsError) {
   // The sugar form forwards exec_context to the 4-arg kernel, which must still
   // surface the same "len mismatch" runtime error path.
   auto keys = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 1, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(keys));
   args.emplace_back(std::move(bad_group_index));
@@ -779,11 +814,11 @@ TEST(ListGroupTest, GroupSumSugarEmpty) {
 TEST(ListGroupTest, GroupSumKernelNullEmptyInputs) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  FunctionSignature signature("GroupSum", {ValueType::kI32List, ValueType::kU32List, ValueType::kU32},
+  FunctionSignature signature("GroupSum", {ValueType::kI32List, ValueType::kU64List, ValueType::kU32},
                               ValueType::kI64List);
   FunctionStructure function;
   ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
-  using SumFunc = I64ListStruct (*)(I32ListStruct, U32ListStruct, uint32_t, void *);
+  using SumFunc = I64ListStruct (*)(I32ListStruct, U64ListStruct, uint32_t, void *);
   auto sum = reinterpret_cast<SumFunc>(function.c_func_ptr);
   for (uint32_t distinct : {0U, 3U}) {
     SCOPED_TRACE(distinct);
@@ -824,7 +859,7 @@ TEST(ListGroupTest, GroupSumSugarAllDistinctGroups) {
 
 TEST(ListGroupTest, GroupSumSugarStringKeys) {
   // keys are strings, values are numeric. GroupIndex handles the string keys;
-  // GroupSum just operates on the resulting u32 group_index, so this exercises
+  // GroupSum just operates on the resulting u64 group_index, so this exercises
   // the full "keys can be anything, values can be anything" combination.
   auto keys =
       std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<std::string>{"a", "b", "a", "c", "b", "a"}));
@@ -887,7 +922,7 @@ TEST(ListGroupTest, GroupSumLenMismatchReturnsError) {
   // values has 3 elements, group_index has 4 -> kernel must surface a runtime
   // error, same shape as GroupKeys len-mismatch handling.
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));
@@ -905,7 +940,7 @@ TEST(ListGroupTest, GroupSumSugarLenMismatchReturnsError) {
   // Same kind of mismatch reached through the sugar form, to prove the error
   // propagates across the IR-level expansion.
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));
@@ -1214,7 +1249,7 @@ TYPED_TEST(GroupExtremaFloatingTest, KernelPreservesInfinities) { CheckGroupExtr
 
 TEST(ListGroupTest, GroupMaxSugarLenMismatchReturnsError) {
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));
@@ -1229,7 +1264,7 @@ TEST(ListGroupTest, GroupMaxSugarLenMismatchReturnsError) {
 
 TEST(ListGroupTest, GroupMinSugarLenMismatchReturnsError) {
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));
@@ -1332,11 +1367,11 @@ TEST(ListGroupTest, GroupAvgSugarEmpty) {
 TEST(ListGroupTest, GroupAvgKernelNullEmptyInputs) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  FunctionSignature signature("GroupAvg", {ValueType::kI32List, ValueType::kU32List, ValueType::kU32},
+  FunctionSignature signature("GroupAvg", {ValueType::kI32List, ValueType::kU64List, ValueType::kU32},
                               ValueType::kF64List);
   FunctionStructure function;
   ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
-  using AvgFunc = F64ListStruct (*)(I32ListStruct, U32ListStruct, uint32_t, void *);
+  using AvgFunc = F64ListStruct (*)(I32ListStruct, U64ListStruct, uint32_t, void *);
   auto avg = reinterpret_cast<AvgFunc>(function.c_func_ptr);
   for (uint32_t distinct : {0U, 3U}) {
     SCOPED_TRACE(distinct);
@@ -1461,7 +1496,7 @@ TEST(ListGroupTest, GroupAvgMatchesSumOverCount) {
 
 TEST(ListGroupTest, GroupAvgKernelLenMismatchReturnsError) {
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));
@@ -1477,7 +1512,7 @@ TEST(ListGroupTest, GroupAvgKernelLenMismatchReturnsError) {
 
 TEST(ListGroupTest, GroupAvgSugarLenMismatchReturnsError) {
   auto values = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<int32_t>{1, 2, 3}));
-  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint32_t>{0U, 1U, 0U, 1U}));
+  auto bad_group_index = std::unique_ptr<ExecNode>(new ConstantListValueNode(std::vector<uint64_t>{0U, 1U, 0U, 1U}));
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(std::move(values));
   args.emplace_back(std::move(bad_group_index));

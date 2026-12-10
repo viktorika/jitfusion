@@ -65,7 +65,7 @@ struct MakeListVisitor {
     elems.reserve(list.size());
     for (const auto &s : list) {
       llvm::Constant *payload_ptr = EmitStringPayloadGlobal(ctx_, s);
-      elems.emplace_back(BuildPtrLenStructConstant(ctx_, elem_struct_ty, payload_ptr, static_cast<uint32_t>(s.size())));
+      elems.emplace_back(BuildPtrLenStructConstant(ctx_, elem_struct_ty, payload_ptr, s.size()));
     }
     auto *arr_ty = llvm::ArrayType::get(elem_struct_ty, elems.size());
     auto *arr_init = llvm::ConstantArray::get(arr_ty, elems);
@@ -74,14 +74,14 @@ struct MakeListVisitor {
     auto *gep = llvm::ConstantExpr::getInBoundsGetElementPtr(
         arr_ty, gv,
         llvm::ArrayRef<llvm::Constant *>{llvm::ConstantInt::get(i32_ty, 0), llvm::ConstantInt::get(i32_ty, 0)});
-    return BuildPtrLenStructConstant(ctx_, ctx_.complex_type.stringlist_type, gep, static_cast<uint32_t>(list.size()));
+    return BuildPtrLenStructConstant(ctx_, ctx_.complex_type.stringlist_type, gep, list.size());
   }
 
   template <typename ElemType>
   llvm::Constant *CreateNumberList(const std::vector<ElemType> &list, llvm::StructType *struct_type) const {
     llvm::Constant *data_ptr =
         EmitTypedArrayGlobal(ctx_, llvm::ArrayRef<ElemType>(list.data(), list.size()), alignof(ElemType));
-    return BuildPtrLenStructConstant(ctx_, struct_type, data_ptr, static_cast<uint32_t>(list.size()));
+    return BuildPtrLenStructConstant(ctx_, struct_type, data_ptr, list.size());
   }
 
   llvm::Constant *operator()(const std::vector<uint8_t> &list) const {
@@ -176,9 +176,9 @@ template llvm::Constant *EmitTypedArrayGlobal<float>(IRCodeGenContext &, llvm::A
 template llvm::Constant *EmitTypedArrayGlobal<double>(IRCodeGenContext &, llvm::ArrayRef<double>, std::size_t);
 
 llvm::Constant *BuildPtrLenStructConstant(IRCodeGenContext &ctx, llvm::StructType *struct_type,
-                                          llvm::Constant *data_ptr, uint32_t len) {
-  auto *i32_ty = llvm::Type::getInt32Ty(ctx.context);
-  auto *len_c = llvm::ConstantInt::get(i32_ty, len, /*isSigned=*/false);
+                                          llvm::Constant *data_ptr, uint64_t len) {
+  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
+  auto *len_c = llvm::ConstantInt::get(i64_ty, len, /*isSigned=*/false);
   assert(struct_type->getNumElements() == 2 && "PtrLen struct must have exactly 2 fields");
   return llvm::ConstantStruct::get(struct_type, {data_ptr, len_c});
 }

@@ -89,8 +89,8 @@ TYPED_TEST(NumericKeyTest, GroupIndexSharesNaNsAndSignedZeros) {
   ASSERT_NE(this->ToBits(this->PayloadNaN()), this->ToBits(std::numeric_limits<TypeParam>::quiet_NaN()));
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("GroupIndex", {this->MixedKeys()}), &result));
-  const std::vector<uint32_t> expected = {0, 1, 2, 0, 1, 2, 1, 3, 4, 3, 1};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  const std::vector<uint64_t> expected = {0, 1, 2, 0, 1, 2, 1, 3, 4, 3, 1};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TYPED_TEST(NumericKeyTest, GroupKeysPreservesFirstNaNAndZero) {
@@ -110,7 +110,7 @@ TYPED_TEST(NumericKeyTest, UniquePreservesFirstNaNAndZero) {
 TYPED_TEST(NumericKeyTest, CountDistinctSharesNaNsAndSignedZeros) {
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("CountDistinct", {this->MixedKeys()}), &result));
-  EXPECT_EQ(std::get<uint32_t>(result), 5u);
+  EXPECT_EQ(std::get<uint64_t>(result), 5u);
 }
 
 TYPED_TEST(NumericKeyTest, LookupMatchesFirstNaNAndZero) {
@@ -121,40 +121,40 @@ TYPED_TEST(NumericKeyTest, LookupMatchesFirstNaNAndZero) {
   const std::vector<TypeParam> b = {TypeParam(1), -this->PayloadNaN(), TypeParam(-0.0), nan, TypeParam(0), inf, -inf};
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("ListLookupIndex", {a, b}), &result));
-  const std::vector<uint32_t> expected = {1, 1, 1, 2, 2, 6, 5, std::numeric_limits<uint32_t>::max()};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  const std::vector<uint64_t> expected = {1, 1, 1, 2, 2, 6, 5, std::numeric_limits<uint64_t>::max()};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TYPED_TEST(NumericKeyTest, LookupNaNMissesWhenAbsent) {
   const TypeParam nan = std::numeric_limits<TypeParam>::quiet_NaN();
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("ListLookupIndex", {{nan, TypeParam(0)}, {TypeParam(0)}}), &result));
-  const std::vector<uint32_t> expected = {std::numeric_limits<uint32_t>::max(), 0};
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  const std::vector<uint64_t> expected = {std::numeric_limits<uint64_t>::max(), 0};
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 TYPED_TEST(NumericKeyTest, EmptyInputs) {
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("GroupIndex", {{}}), &result));
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("Unique", {{}}), &result));
   EXPECT_TRUE(std::get<std::vector<TypeParam>>(result).empty());
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("CountDistinct", {{}}), &result));
-  EXPECT_EQ(std::get<uint32_t>(result), 0u);
+  EXPECT_EQ(std::get<uint64_t>(result), 0u);
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("ListLookupIndex", {{}, {}}), &result));
-  EXPECT_TRUE(std::get<std::vector<uint32_t>>(result).empty());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
 }
 
 TYPED_TEST(NumericKeyTest, RepeatedNaNKeys) {
   const std::vector<TypeParam> keys(8192, this->PayloadNaN());
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("GroupIndex", {keys}), &result));
-  ASSERT_EQ(std::get<std::vector<uint32_t>>(result), std::vector<uint32_t>(keys.size(), 0));
+  ASSERT_EQ(std::get<std::vector<uint64_t>>(result), std::vector<uint64_t>(keys.size(), 0));
   ASSERT_NO_FATAL_FAILURE(this->CheckPreservedKeys("Unique", keys, {this->PayloadNaN()}));
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("CountDistinct", {keys}), &result));
-  EXPECT_EQ(std::get<uint32_t>(result), 1u);
+  EXPECT_EQ(std::get<uint64_t>(result), 1u);
   ASSERT_NO_FATAL_FAILURE(this->Run(this->MakeCall("ListLookupIndex", {keys, keys}), &result));
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), std::vector<uint32_t>(keys.size(), 0));
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), std::vector<uint64_t>(keys.size(), 0));
 }
 
 TYPED_TEST(NumericKeyTest, ScalarNaNEqualityIsUnchanged) {
@@ -177,7 +177,7 @@ TYPED_TEST(NumericKeyTest, FindStillDoesNotMatchNaN) {
   args.emplace_back(std::make_unique<ConstantValueNode>(nan));
   RetType result;
   ASSERT_NO_FATAL_FAILURE(this->Run(std::make_unique<FunctionNode>("Find", std::move(args)), &result));
-  EXPECT_EQ(std::get<uint32_t>(result), std::numeric_limits<uint32_t>::max());
+  EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
 }  // namespace

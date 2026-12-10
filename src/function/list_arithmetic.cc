@@ -29,7 +29,7 @@ ListType ListAdd(ListType a, typename ListType::CElementType b, void *exec_conte
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] + b;
   }
   return result;
@@ -61,7 +61,7 @@ ListType ListAddList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] + b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] + b.data[i];
   }
 #endif
@@ -75,7 +75,7 @@ ListType ListSub(ListType a, typename ListType::CElementType b, void *exec_conte
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] - b;
   }
   return result;
@@ -107,7 +107,7 @@ ListType ListSubList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] - b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] - b.data[i];
   }
 #endif
@@ -121,7 +121,7 @@ ListType ListMul(ListType a, typename ListType::CElementType b, void *exec_conte
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] * b;
   }
   return result;
@@ -153,7 +153,7 @@ ListType ListMulList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] * b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] * b.data[i];
   }
 #endif
@@ -167,7 +167,7 @@ ListType ListDiv(ListType a, typename ListType::CElementType b, void *exec_conte
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] / b;
   }
   return result;
@@ -199,7 +199,7 @@ ListType ListDivList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] / b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] / b.data[i];
   }
 #endif
@@ -213,7 +213,7 @@ ListType ListMod(ListType a, typename ListType::CElementType b, void *exec_conte
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] % b;
   }
   return result;
@@ -245,7 +245,7 @@ ListType ListModList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] % b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] % b.data[i];
   }
 #endif
@@ -259,7 +259,7 @@ ListType ListBitwiseAnd(ListType a, typename ListType::CElementType b, void *exe
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] & b;
   }
   return result;
@@ -291,7 +291,7 @@ ListType ListBitwiseAndList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] & b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] & b.data[i];
   }
 #endif
@@ -305,7 +305,7 @@ ListType ListBitwiseOr(ListType a, typename ListType::CElementType b, void *exec
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] | b;
   }
   return result;
@@ -337,7 +337,7 @@ ListType ListBitwiseOrList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] | b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] | b.data[i];
   }
 #endif
@@ -351,7 +351,7 @@ ListType ListBitwiseXor(ListType a, typename ListType::CElementType b, void *exe
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = a.data[i] ^ b;
   }
   return result;
@@ -383,7 +383,7 @@ ListType ListBitwiseXorList(ListType a, ListType b, void *exec_context) {
     result.data[i] = a.data[i] ^ b.data[i];
   }
 #else
-  for (uint32_t i = 0; i < result.len; i++) {
+  for (uint64_t i = 0; i < result.len; i++) {
     result.data[i] = a.data[i] ^ b.data[i];
   }
 #endif
@@ -410,7 +410,7 @@ ResultType ListExp(ListType a, void *exec_context) {
     result.data[i] = std::exp(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::exp(a.data[i]);
   }
 #endif
@@ -437,7 +437,7 @@ ResultType ListLog(ListType a, void *exec_context) {
     result.data[i] = std::log(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::log(a.data[i]);
   }
 #endif
@@ -464,7 +464,7 @@ ResultType ListLog2(ListType a, void *exec_context) {
     result.data[i] = std::log2(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::log2(a.data[i]);
   }
 #endif
@@ -491,7 +491,7 @@ ResultType ListLog10(ListType a, void *exec_context) {
     result.data[i] = std::log10(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::log10(a.data[i]);
   }
 #endif
@@ -518,7 +518,7 @@ ListType ListCeil(ListType a, void *exec_context) {
     result.data[i] = std::ceil(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::ceil(a.data[i]);
   }
 #endif
@@ -545,7 +545,7 @@ ListType ListFloor(ListType a, void *exec_context) {
     result.data[i] = std::floor(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::floor(a.data[i]);
   }
 #endif
@@ -572,7 +572,7 @@ ListType ListRound(ListType a, void *exec_context) {
     result.data[i] = std::round(a.data[i]);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::round(a.data[i]);
   }
 #endif
@@ -606,7 +606,7 @@ ListType ListMin(ListType a, typename ListType::CElementType b, void *exec_conte
     result.data[i] = std::min(a.data[i], b);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::min(a.data[i], b);
   }
 #endif
@@ -640,7 +640,7 @@ ListType ListMax(ListType a, typename ListType::CElementType b, void *exec_conte
     result.data[i] = std::max(a.data[i], b);
   }
 #else
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::max(a.data[i], b);
   }
 #endif

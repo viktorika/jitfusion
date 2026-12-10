@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:09:08
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 13:00:28
+ * @Last Modified time: 2026-12-10 16:19:33
  */
 #include <algorithm>
 #include <array>
@@ -125,8 +125,8 @@ llvm::Value *CallBuiltinTruncateFunction(const FunctionSignature & /*sign*/,
                                                 llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx.context), 1)},
                                                "load len_ptr");
 
-  llvm::Value *new_len = arg_llvm_value_list[1];
-  llvm::Value *old_len = ctx.builder.CreateLoad(llvm::Type::getInt32Ty(ctx.context), len_ptr, "old_len");
+  llvm::Value *new_len = ctx.builder.CreateZExt(arg_llvm_value_list[1], llvm::Type::getInt64Ty(ctx.context));
+  llvm::Value *old_len = ctx.builder.CreateLoad(llvm::Type::getInt64Ty(ctx.context), len_ptr, "old_len");
   llvm::Value *cmp = ctx.builder.CreateICmpULT(new_len, old_len, "cmp_len");
   llvm::Value *final_len = ctx.builder.CreateSelect(cmp, new_len, old_len, "final_len");
   ctx.builder.CreateStore(final_len, len_ptr);
@@ -137,7 +137,8 @@ llvm::Value *CallBuiltinTruncateFunction(const FunctionSignature & /*sign*/,
 template <typename ListType>
 uint32_t MurmurHash3X8632(ListType a) {
   uint32_t result;
-  MurmurHash3_x86_32(a.data, a.len * sizeof(typename ListType::CElementType), 0x9747b28c, &result);
+  // The upstream int-length interface requires the byte size to fit in INT_MAX.
+  MurmurHash3_x86_32(a.data, static_cast<int>(a.len * sizeof(typename ListType::CElementType)), 0x9747b28c, &result);
   return result;
 }
 
@@ -148,7 +149,7 @@ OutputListType ListCastNumericToNumeric(InputListType a, void *exec_context) {
   result.data = reinterpret_cast<typename OutputListType::CElementType *>(
       exec_ctx->arena.Allocate(a.len * sizeof(typename OutputListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = static_cast<typename OutputListType::CElementType>(a.data[i]);  // NOLINT
   }
   return result;
@@ -161,7 +162,7 @@ StringListStruct ListCastNumericToString(InputListType a, void *exec_context) {
   result.data = reinterpret_cast<StringStruct *>(exec_ctx->arena.Allocate(a.len * sizeof(StringStruct)));
   result.len = a.len;
   std::array<char, 64> buf;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), a.data[i]);
     int written = static_cast<int>(ptr - buf.data());
     result.data[i].data = reinterpret_cast<char *>(exec_ctx->arena.Allocate(written));
@@ -181,7 +182,7 @@ OutputListType ListCastStringToNumeric(StringListStruct a, void *exec_context) {
   result.data = reinterpret_cast<typename OutputListType::CElementType *>(
       exec_ctx->arena.Allocate(a.len * sizeof(typename OutputListType::CElementType)));
   result.len = a.len;
-  for (uint32_t i = 0; i < a.len; i++) {
+  for (uint64_t i = 0; i < a.len; i++) {
     typename OutputListType::CElementType val{};
     if (const auto error = ParseStringToInteger(a.data[i], &val); error != std::errc{}) {
       exec_ctx->AddError(std::string(StringToIntegerErrorMessage(error)) + " at index " + std::to_string(i));
@@ -201,8 +202,8 @@ ListType Unique(ListType a, void *exec_context) {
   using Key = typename ListType::CElementType;
   std::unordered_set<Key, NumericKeyHash<Key>, NumericKeyEqual<Key>> seen;
   seen.reserve(a.len);
-  uint32_t idx = 0;
-  for (uint32_t i = 0; i < a.len; ++i) {
+  uint64_t idx = 0;
+  for (uint64_t i = 0; i < a.len; ++i) {
     if (seen.emplace(a.data[i]).second) {
       result.data[idx++] = a.data[i];
     }
@@ -213,20 +214,16 @@ ListType Unique(ListType a, void *exec_context) {
 
 inline StringListStruct CrossJoinString(StringListStruct a, StringListStruct b, StringStruct sep, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  StringListStruct result;
-  uint64_t total_elems = static_cast<uint64_t>(a.len) * static_cast<uint64_t>(b.len);
-  result.len = static_cast<uint32_t>(total_elems);
+  uint64_t total_elems = a.len * b.len;
   if (total_elems == 0) {
-    result.data = nullptr;
-    return result;
+    return {nullptr, 0};
   }
-
   uint64_t a_bytes = 0;
-  for (uint32_t i = 0; i < a.len; ++i) {
+  for (uint64_t i = 0; i < a.len; ++i) {
     a_bytes += a.data[i].len;
   }
   uint64_t b_bytes = 0;
-  for (uint32_t j = 0; j < b.len; ++j) {
+  for (uint64_t j = 0; j < b.len; ++j) {
     b_bytes += b.data[j].len;
   }
   // Each output element contributes (|a[i]| + |sep| + |b[j]|) bytes; summed:
@@ -234,14 +231,16 @@ inline StringListStruct CrossJoinString(StringListStruct a, StringListStruct b, 
   // = b.len * sum_i |a[i]| + a.len * sum_j |b[j]| + a.len * b.len * |sep|
   uint64_t total_bytes = (a_bytes * b.len) + (b_bytes * a.len) + (total_elems * sep.len);
 
+  StringListStruct result;
+  result.len = total_elems;
   result.data = reinterpret_cast<StringStruct *>(exec_ctx->arena.Allocate(total_elems * sizeof(StringStruct)));
   char *buf = total_bytes == 0 ? nullptr : reinterpret_cast<char *>(exec_ctx->arena.Allocate(total_bytes));
 
   char *cursor = buf;
-  uint32_t out_idx = 0;
-  for (uint32_t i = 0; i < a.len; ++i) {
+  uint64_t out_idx = 0;
+  for (uint64_t i = 0; i < a.len; ++i) {
     const StringStruct av = a.data[i];
-    for (uint32_t j = 0; j < b.len; ++j) {
+    for (uint64_t j = 0; j < b.len; ++j) {
       const StringStruct bv = b.data[j];
       char *start = cursor;
       if (av.len > 0) {
@@ -257,7 +256,7 @@ inline StringListStruct CrossJoinString(StringListStruct a, StringListStruct b, 
         cursor += bv.len;
       }
       result.data[out_idx].data = start;
-      result.data[out_idx].len = static_cast<uint32_t>(cursor - start);
+      result.data[out_idx].len = av.len + sep.len + bv.len;
       ++out_idx;
     }
   }
@@ -270,8 +269,8 @@ inline StringListStruct UniqueString(StringListStruct a, void *exec_context) {
   result.data = reinterpret_cast<StringStruct *>(exec_ctx->arena.Allocate(a.len * sizeof(StringStruct)));
   std::unordered_set<std::string_view> seen;
   seen.reserve(a.len);
-  uint32_t idx = 0;
-  for (uint32_t i = 0; i < a.len; ++i) {
+  uint64_t idx = 0;
+  for (uint64_t i = 0; i < a.len; ++i) {
     std::string_view sv(a.data[i].data, a.data[i].len);
     if (seen.emplace(sv).second) {
       result.data[idx++] = a.data[i];
@@ -303,21 +302,18 @@ inline StringListStruct ZipConcatString(StringListStruct a, StringListStruct b, 
     result.data = nullptr;
     return result;
   }
-
   // First pass: total bytes for the output buffer.
   //   sum_i (|a[i]| + |sep| + |b[i]|) = (sum |a|) + (sum |b|) + n * |sep|
   uint64_t total_bytes = 0;
-  for (uint32_t i = 0; i < a.len; ++i) {
-    total_bytes += a.data[i].len;
-    total_bytes += b.data[i].len;
+  for (uint64_t i = 0; i < a.len; ++i) {
+    total_bytes += a.data[i].len + sep.len + b.data[i].len;
   }
-  total_bytes += static_cast<uint64_t>(a.len) * sep.len;
 
   result.data = reinterpret_cast<StringStruct *>(exec_ctx->arena.Allocate(a.len * sizeof(StringStruct)));
   char *buf = total_bytes == 0 ? nullptr : reinterpret_cast<char *>(exec_ctx->arena.Allocate(total_bytes));
 
   char *cursor = buf;
-  for (uint32_t i = 0; i < a.len; ++i) {
+  for (uint64_t i = 0; i < a.len; ++i) {
     const StringStruct av = a.data[i];
     const StringStruct bv = b.data[i];
     char *start = cursor;
@@ -334,7 +330,7 @@ inline StringListStruct ZipConcatString(StringListStruct a, StringListStruct b, 
       cursor += bv.len;
     }
     result.data[i].data = start;
-    result.data[i].len = static_cast<uint32_t>(cursor - start);
+    result.data[i].len = av.len + sep.len + bv.len;
   }
   return result;
 }
@@ -459,27 +455,27 @@ Status InitInFunc(FunctionRegistry *reg) {
 }
 
 Status InitLenFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU8List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU8List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU16List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU16List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU32List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU32List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU64List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kU64List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI8List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI8List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI16List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI16List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI32List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI32List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI64List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kI64List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kF32List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kF32List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kF64List}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kF64List}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kStringList}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Len", {ValueType::kStringList}, ValueType::kU64),
                                                  CallBuiltinLenFunction));
   return Status::OK();
 }
@@ -550,39 +546,14 @@ Status InitSortFunc(FunctionRegistry *reg) {
 }
 
 Status InitTruncateFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kU8List, ValueType::kU32}, ValueType::kU8List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kU16List, ValueType::kU32}, ValueType::kU16List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kU32List, ValueType::kU32}, ValueType::kU32List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kU64List, ValueType::kU32}, ValueType::kU64List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kI8List, ValueType::kU32}, ValueType::kI8List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kI16List, ValueType::kU32}, ValueType::kI16List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kI32List, ValueType::kU32}, ValueType::kI32List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kI64List, ValueType::kU32}, ValueType::kI64List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kF32List, ValueType::kU32}, ValueType::kF32List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kF64List, ValueType::kU32}, ValueType::kF64List),
-      CallBuiltinTruncateFunction));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("Truncate", {ValueType::kStringList, ValueType::kU32}, ValueType::kStringList),
-      CallBuiltinTruncateFunction));
+  for (auto type : {ValueType::kU8List, ValueType::kU16List, ValueType::kU32List, ValueType::kU64List,
+                    ValueType::kI8List, ValueType::kI16List, ValueType::kI32List, ValueType::kI64List,
+                    ValueType::kF32List, ValueType::kF64List, ValueType::kStringList}) {
+    for (auto length_type : {ValueType::kU32, ValueType::kU64}) {
+      JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("Truncate", {type, length_type}, type),
+                                                     CallBuiltinTruncateFunction));
+    }
+  }
   return Status::OK();
 }
 

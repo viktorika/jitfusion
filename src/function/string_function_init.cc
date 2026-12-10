@@ -87,7 +87,7 @@ Status InitStringInternalFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
       FunctionSignature("StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI32),
       reinterpret_cast<void *>(StringCmp)));
-  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("StringLen", {ValueType::kString}, ValueType::kU32),
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(FunctionSignature("StringLen", {ValueType::kString}, ValueType::kU64),
                                                  CallBuiltinStringLenFunction));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
       FunctionSignature("StringContains", {ValueType::kString, ValueType::kString}, ValueType::kU8),

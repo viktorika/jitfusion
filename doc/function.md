@@ -2,6 +2,25 @@
 
 The following are the currently supported functions:
 
+String/list `len` fields and length/count results use `u64`. `GetAt` and
+`Truncate` accept `u64` positions/lengths and retain their `u32` overloads.
+`Group*` kernels and `FilterByBitmap` also retain `u32` count overloads.
+Group IDs use `u64`: `GroupIndex` returns `u64list`, and all other `Group*`
+functions accept `u64list` group IDs. Explicit `u32list` group IDs must be
+converted to `u64list`.
+Position-index lists (`ListLookupIndex`, `ListCompactPositions`,
+`ListCompactIndex`, `ListGather`, `Bucketize`) use `u64` elements.
+Explicit `u32list` positions must be converted with `CastU64List`.
+Scalar `Find`/`FindSorted` return `u64`; they and `ListLookupIndex` share
+`FindMiss()` (`UINT64_MAX`) as their miss sentinel. `UINT32_MAX` is a
+valid position value, not a miss sentinel.
+
+Lengths must describe valid buffers, and intermediate/result lengths and
+allocation byte sizes must fit their integer types, including arena alignment
+overhead. Extreme size violations are unsupported, with no dedicated overflow
+checks or guarantee of a `RuntimeError` or clean failure.
+See [String/List Lengths](../README.md#stringlist-lengths).
+
 # Basic Type Functions
 
 ## exp
@@ -307,7 +326,7 @@ Compares two strings lexicographically. The sign of the result is the sign of th
 ## StringLen
 Return the length of string.
 
-    u32 StringLen(string)
+    u64 StringLen(string)
 
 ## StringContains
 Check if the string contains the specified substring. Returns 1 if found, 0 otherwise.
@@ -391,17 +410,17 @@ Check if it is in the list.
 ## Len
 Return the length of list.
 
-    u32 Len(u8list)
-    u32 Len(u16list)
-    u32 Len(u32list)
-    u32 Len(u64list)
-    u32 Len(i8list)
-    u32 Len(i16list)
-    u32 Len(i32list)
-    u32 Len(i64list)
-    u32 Len(f32list)
-    u32 Len(f64list)
-    u32 Len(stringlist)
+    u64 Len(u8list)
+    u64 Len(u16list)
+    u64 Len(u32list)
+    u64 Len(u64list)
+    u64 Len(i8list)
+    u64 Len(i16list)
+    u64 Len(i32list)
+    u64 Len(i64list)
+    u64 Len(f32list)
+    u64 Len(f64list)
+    u64 Len(stringlist)
 
 ## Sum
 Calculate the sum of all the numbers.
@@ -450,16 +469,16 @@ Find the count of unique elements in the list.
 
 For floating-point lists, all NaNs count as one distinct value, regardless of sign or payload. Positive and negative zero also count as one value. This key equivalence does not change scalar `==` or `!=`.
 
-    u32 CountDistinct(u8list)
-    u32 CountDistinct(i8list)
-    u32 CountDistinct(u16list)
-    u32 CountDistinct(i16list)
-    u32 CountDistinct(u32list)
-    u32 CountDistinct(i32list)
-    u32 CountDistinct(u64list)
-    u32 CountDistinct(i64list)
-    u32 CountDistinct(f32list)
-    u32 CountDistinct(f64list)
+    u64 CountDistinct(u8list)
+    u64 CountDistinct(i8list)
+    u64 CountDistinct(u16list)
+    u64 CountDistinct(i16list)
+    u64 CountDistinct(u32list)
+    u64 CountDistinct(i32list)
+    u64 CountDistinct(u64list)
+    u64 CountDistinct(i64list)
+    u64 CountDistinct(f32list)
+    u64 CountDistinct(f64list)
 
 ## Avg
 Calculate the average of all the numbers. Returns 0.0 for empty lists.
@@ -508,117 +527,120 @@ For floating-point lists satisfying this input requirement, returns NaN if any i
     f64 SortedMedian(f64list)
 
 ## GroupIndex
-Assign each element in `keys` a dense group id in first-appearance order, starting from 0. Duplicate keys get the same id, so the resulting `u32list` has the same length as `keys` and is the shared input of every other `Group*` function below.
+Assign each element in `keys` a dense 64-bit group id in first-appearance order, starting from 0. Duplicate keys get the same id, so the resulting `u64list` has the same length as `keys` and is the shared input of every other `Group*` function below.
 
 For floating-point keys, all NaNs belong to one group, regardless of sign or payload. Positive and negative zero also share a group. This key equivalence does not change scalar `==` or `!=`.
 
-    u32list GroupIndex(u8list keys)
-    u32list GroupIndex(i8list keys)
-    u32list GroupIndex(u16list keys)
-    u32list GroupIndex(i16list keys)
-    u32list GroupIndex(u32list keys)
-    u32list GroupIndex(i32list keys)
-    u32list GroupIndex(u64list keys)
-    u32list GroupIndex(i64list keys)
-    u32list GroupIndex(f32list keys)
-    u32list GroupIndex(f64list keys)
-    u32list GroupIndex(stringlist keys)
+    u64list GroupIndex(u8list keys)
+    u64list GroupIndex(i8list keys)
+    u64list GroupIndex(u16list keys)
+    u64list GroupIndex(i16list keys)
+    u64list GroupIndex(u32list keys)
+    u64list GroupIndex(i32list keys)
+    u64list GroupIndex(u64list keys)
+    u64list GroupIndex(i64list keys)
+    u64list GroupIndex(f32list keys)
+    u64list GroupIndex(f64list keys)
+    u64list GroupIndex(stringlist keys)
 
 ## GroupCount
 Return the number of distinct groups encoded in a `group_index` produced by `GroupIndex`. Returns 0 for empty input.
 
-    u32 GroupCount(u32list group_index)
+The implementation returns `max(group_index) + 1`. For caller-provided IDs,
+this result must fit in `u64`; `UINT64_MAX` is not a valid group ID.
+
+    u64 GroupCount(u64list group_index)
 
 ## GroupKeys
 Return the distinct keys in first-appearance order, one per group. The output length equals the number of distinct groups. `keys` and `group_index` must have the same length; `group_index` is typically the result of `GroupIndex(keys)`.
 
 When paired with `GroupIndex(keys)`, the first key in each group is preserved, including the first NaN's payload and the sign of the first zero.
 
-    u8list     GroupKeys(u8list keys, u32list group_index)
-    i8list     GroupKeys(i8list keys, u32list group_index)
-    u16list    GroupKeys(u16list keys, u32list group_index)
-    i16list    GroupKeys(i16list keys, u32list group_index)
-    u32list    GroupKeys(u32list keys, u32list group_index)
-    i32list    GroupKeys(i32list keys, u32list group_index)
-    u64list    GroupKeys(u64list keys, u32list group_index)
-    i64list    GroupKeys(i64list keys, u32list group_index)
-    f32list    GroupKeys(f32list keys, u32list group_index)
-    f64list    GroupKeys(f64list keys, u32list group_index)
-    stringlist GroupKeys(stringlist keys, u32list group_index)
+    u8list     GroupKeys(u8list keys, u64list group_index)
+    i8list     GroupKeys(i8list keys, u64list group_index)
+    u16list    GroupKeys(u16list keys, u64list group_index)
+    i16list    GroupKeys(i16list keys, u64list group_index)
+    u32list    GroupKeys(u32list keys, u64list group_index)
+    i32list    GroupKeys(i32list keys, u64list group_index)
+    u64list    GroupKeys(u64list keys, u64list group_index)
+    i64list    GroupKeys(i64list keys, u64list group_index)
+    f32list    GroupKeys(f32list keys, u64list group_index)
+    f64list    GroupKeys(f64list keys, u64list group_index)
+    stringlist GroupKeys(stringlist keys, u64list group_index)
 
 ## GroupSum
 Per-group sum of `values`. The output has one entry per distinct group, in the same order as `GroupKeys`. Signed integers promote to `i64`, unsigned to `u64`, floats to `f64` — matching the ungrouped `Sum`. `values.len` must equal `group_index.len`.
 
-    i64list GroupSum(i8list values, u32list group_index)
-    i64list GroupSum(i16list values, u32list group_index)
-    i64list GroupSum(i32list values, u32list group_index)
-    i64list GroupSum(i64list values, u32list group_index)
-    u64list GroupSum(u8list values, u32list group_index)
-    u64list GroupSum(u16list values, u32list group_index)
-    u64list GroupSum(u32list values, u32list group_index)
-    u64list GroupSum(u64list values, u32list group_index)
-    f64list GroupSum(f32list values, u32list group_index)
-    f64list GroupSum(f64list values, u32list group_index)
+    i64list GroupSum(i8list values, u64list group_index)
+    i64list GroupSum(i16list values, u64list group_index)
+    i64list GroupSum(i32list values, u64list group_index)
+    i64list GroupSum(i64list values, u64list group_index)
+    u64list GroupSum(u8list values, u64list group_index)
+    u64list GroupSum(u16list values, u64list group_index)
+    u64list GroupSum(u32list values, u64list group_index)
+    u64list GroupSum(u64list values, u64list group_index)
+    f64list GroupSum(f32list values, u64list group_index)
+    f64list GroupSum(f64list values, u64list group_index)
 
 ## GroupMax
 Per-group maximum of `values`. Output type matches the input element type (no promotion, same rule as the ungrouped `Max`). `values.len` must equal `group_index.len`.
 
 For floating-point values, a group returns NaN if any of its elements is NaN, regardless of element order. Infinities participate in comparisons normally and are not clamped to finite values. An empty input returns an empty list.
 
-    u8list  GroupMax(u8list values, u32list group_index)
-    i8list  GroupMax(i8list values, u32list group_index)
-    u16list GroupMax(u16list values, u32list group_index)
-    i16list GroupMax(i16list values, u32list group_index)
-    u32list GroupMax(u32list values, u32list group_index)
-    i32list GroupMax(i32list values, u32list group_index)
-    u64list GroupMax(u64list values, u32list group_index)
-    i64list GroupMax(i64list values, u32list group_index)
-    f32list GroupMax(f32list values, u32list group_index)
-    f64list GroupMax(f64list values, u32list group_index)
+    u8list  GroupMax(u8list values, u64list group_index)
+    i8list  GroupMax(i8list values, u64list group_index)
+    u16list GroupMax(u16list values, u64list group_index)
+    i16list GroupMax(i16list values, u64list group_index)
+    u32list GroupMax(u32list values, u64list group_index)
+    i32list GroupMax(i32list values, u64list group_index)
+    u64list GroupMax(u64list values, u64list group_index)
+    i64list GroupMax(i64list values, u64list group_index)
+    f32list GroupMax(f32list values, u64list group_index)
+    f64list GroupMax(f64list values, u64list group_index)
 
 ## GroupMin
 Per-group minimum of `values`. Output type matches the input element type (no promotion, same rule as the ungrouped `Min`). `values.len` must equal `group_index.len`.
 
 For floating-point values, a group returns NaN if any of its elements is NaN, regardless of element order. Infinities participate in comparisons normally and are not clamped to finite values. An empty input returns an empty list.
 
-    u8list  GroupMin(u8list values, u32list group_index)
-    i8list  GroupMin(i8list values, u32list group_index)
-    u16list GroupMin(u16list values, u32list group_index)
-    i16list GroupMin(i16list values, u32list group_index)
-    u32list GroupMin(u32list values, u32list group_index)
-    i32list GroupMin(i32list values, u32list group_index)
-    u64list GroupMin(u64list values, u32list group_index)
-    i64list GroupMin(i64list values, u32list group_index)
-    f32list GroupMin(f32list values, u32list group_index)
-    f64list GroupMin(f64list values, u32list group_index)
+    u8list  GroupMin(u8list values, u64list group_index)
+    i8list  GroupMin(i8list values, u64list group_index)
+    u16list GroupMin(u16list values, u64list group_index)
+    i16list GroupMin(i16list values, u64list group_index)
+    u32list GroupMin(u32list values, u64list group_index)
+    i32list GroupMin(i32list values, u64list group_index)
+    u64list GroupMin(u64list values, u64list group_index)
+    i64list GroupMin(i64list values, u64list group_index)
+    f32list GroupMin(f32list values, u64list group_index)
+    f64list GroupMin(f64list values, u64list group_index)
 
 ## GroupAvg
 Per-group average of `values`. Output is always `f64list` with one entry per distinct group, matching the ungrouped `Avg`. `values.len` must equal `group_index.len`.
 
-    f64list GroupAvg(u8list values, u32list group_index)
-    f64list GroupAvg(i8list values, u32list group_index)
-    f64list GroupAvg(u16list values, u32list group_index)
-    f64list GroupAvg(i16list values, u32list group_index)
-    f64list GroupAvg(u32list values, u32list group_index)
-    f64list GroupAvg(i32list values, u32list group_index)
-    f64list GroupAvg(u64list values, u32list group_index)
-    f64list GroupAvg(i64list values, u32list group_index)
-    f64list GroupAvg(f32list values, u32list group_index)
-    f64list GroupAvg(f64list values, u32list group_index)
+    f64list GroupAvg(u8list values, u64list group_index)
+    f64list GroupAvg(i8list values, u64list group_index)
+    f64list GroupAvg(u16list values, u64list group_index)
+    f64list GroupAvg(i16list values, u64list group_index)
+    f64list GroupAvg(u32list values, u64list group_index)
+    f64list GroupAvg(i32list values, u64list group_index)
+    f64list GroupAvg(u64list values, u64list group_index)
+    f64list GroupAvg(i64list values, u64list group_index)
+    f64list GroupAvg(f32list values, u64list group_index)
+    f64list GroupAvg(f64list values, u64list group_index)
 
 ## GetAt
 Get the element at the specified index from the list. Returns the default value (0 for numeric types) if the index is out of bounds.
 
-    u8  GetAt(u8list, u32 index)
-    i8  GetAt(i8list, u32 index)
-    u16 GetAt(u16list, u32 index)
-    i16 GetAt(i16list, u32 index)
-    u32 GetAt(u32list, u32 index)
-    i32 GetAt(i32list, u32 index)
-    u64 GetAt(u64list, u32 index)
-    i64 GetAt(i64list, u32 index)
-    f32 GetAt(f32list, u32 index)
-    f64 GetAt(f64list, u32 index)
+    u8  GetAt(u8list, u64 index)
+    i8  GetAt(i8list, u64 index)
+    u16 GetAt(u16list, u64 index)
+    i16 GetAt(i16list, u64 index)
+    u32 GetAt(u32list, u64 index)
+    i32 GetAt(i32list, u64 index)
+    u64 GetAt(u64list, u64 index)
+    i64 GetAt(i64list, u64 index)
+    f32 GetAt(f32list, u64 index)
+    f64 GetAt(f64list, u64 index)
 
 ## Unique
 Remove duplicate elements from the list while preserving the original order. Returns a new list containing only the first occurrence of each element.
@@ -672,17 +694,17 @@ For floating-point lists, non-NaN values are sorted in descending order and all 
 ## Truncate
 Return the truncated list.
 
-    u8list     Truncate(u8list src, u32 trunc_num)
-    u16list    Truncate(u16list src, u32 trunc_num)
-    u32list    Truncate(u32list src, u32 trunc_num)
-    u64list    Truncate(u64list src, u32 trunc_num)
-    i8list     Truncate(i8list src, u32 trunc_num)
-    i16list    Truncate(i16list src, u32 trunc_num)
-    i32list    Truncate(i32list src, u32 trunc_num) 
-    i64list    Truncate(i64list src, u32 trunc_num)
-    f32list    Truncate(f32list src, u32 trunc_num)
-    f64list    Truncate(f64list src, u32 trunc_num)  
-    stringlist Truncate(stringlist src, u32 trunc_num)  
+    u8list     Truncate(u8list src, u64 trunc_num)
+    u16list    Truncate(u16list src, u64 trunc_num)
+    u32list    Truncate(u32list src, u64 trunc_num)
+    u64list    Truncate(u64list src, u64 trunc_num)
+    i8list     Truncate(i8list src, u64 trunc_num)
+    i16list    Truncate(i16list src, u64 trunc_num)
+    i32list    Truncate(i32list src, u64 trunc_num)
+    i64list    Truncate(i64list src, u64 trunc_num)
+    f32list    Truncate(f32list src, u64 trunc_num)
+    f64list    Truncate(f64list src, u64 trunc_num)
+    stringlist Truncate(stringlist src, u64 trunc_num)
 
 ## ListAdd
 Return a new list after adding a number to all elements in the list.
@@ -1165,7 +1187,7 @@ Return a new list by filtering out the corresponding elements based on the bitma
 ## CountBits
 Count the number of 1s in the bitmap.
 
-    u32 CountBits(u8list)
+    u64 CountBits(u8list)
 
 ## IfLarge
 Traverse the list to find all values that meet the condition of being greater than the specified value, modify them to the target value, and return a new list.
@@ -1289,6 +1311,10 @@ Return a new list based on the values from the bitmap.
 
 ## MurmurHash3X8632
 MurmurHash3_x86_32 algorithm
+
+The imported implementation retains its `int` byte-length interface. Input
+byte size (`len * sizeof(element)`) must not exceed `INT_MAX`; larger inputs
+are unsupported, with no runtime size check.
 
     u32 MurmurHash3X8632(u8list)
     u32 MurmurHash3X8632(u16list)
@@ -1453,92 +1479,92 @@ Numeric list to string list conversion:
     stringlist CastStringList(f64list src)
 
 ## ListLookupIndex
-Given two lists `a` and `b` of the same element type, for each element in `a` return the position of its first occurrence in `b`. When an element of `a` is not found in `b`, the result entry is set to `u32max` (`std::numeric_limits<uint32_t>::max()`) as a miss sentinel. Internally a hash table over `b` is built, so the per-element lookup is amortised O(1).
+Given two lists `a` and `b` of the same element type, for each element in `a` return the position of its first occurrence in `b`. When an element of `a` is not found in `b`, the result entry is set to `u64max` (`std::numeric_limits<uint64_t>::max()`) as a miss sentinel. Internally a hash table over `b` is built, so the per-element lookup is amortised O(1).
 
 The output length always equals `a.len`.
 
 For floating-point keys, a NaN matches the first NaN in `b`, regardless of sign or payload. Positive and negative zero also match each other. Infinities match normally. This key equivalence does not change scalar `==` or `!=`; `Find` and `in` retain ordinary floating-point equality and do not match NaNs.
 
-    u32list ListLookupIndex(u8list  a, u8list  b)
-    u32list ListLookupIndex(i8list  a, i8list  b)
-    u32list ListLookupIndex(u16list a, u16list b)
-    u32list ListLookupIndex(i16list a, i16list b)
-    u32list ListLookupIndex(u32list a, u32list b)
-    u32list ListLookupIndex(i32list a, i32list b)
-    u32list ListLookupIndex(u64list a, u64list b)
-    u32list ListLookupIndex(i64list a, i64list b)
-    u32list ListLookupIndex(f32list a, f32list b)
-    u32list ListLookupIndex(f64list a, f64list b)
-    u32list ListLookupIndex(stringlist a, stringlist b)
+    u64list ListLookupIndex(u8list  a, u8list  b)
+    u64list ListLookupIndex(i8list  a, i8list  b)
+    u64list ListLookupIndex(u16list a, u16list b)
+    u64list ListLookupIndex(i16list a, i16list b)
+    u64list ListLookupIndex(u32list a, u32list b)
+    u64list ListLookupIndex(i32list a, i32list b)
+    u64list ListLookupIndex(u64list a, u64list b)
+    u64list ListLookupIndex(i64list a, i64list b)
+    u64list ListLookupIndex(f32list a, f32list b)
+    u64list ListLookupIndex(f64list a, f64list b)
+    u64list ListLookupIndex(stringlist a, stringlist b)
 
 ## Find
-Return the index of the first occurrence of `value` in the list. Returns `u32max` (`std::numeric_limits<uint32_t>::max()`) when the value is not found. Unlike the hash-key equivalence of `ListLookupIndex`, floating-point `Find` uses ordinary equality, so NaN never matches. It composes naturally with `GetAt`: `GetAt(values, Find(keys, k))` performs a scalar join (miss falls through to `GetAt`'s out-of-bounds default of zero/empty).
+Return the index of the first occurrence of `value` in the list. Returns `u64max` (`std::numeric_limits<uint64_t>::max()`) when the value is not found. Unlike the hash-key equivalence of `ListLookupIndex`, floating-point `Find` uses ordinary equality, so NaN never matches. It composes naturally with `GetAt`: `GetAt(values, Find(keys, k))` performs a scalar join (miss falls through to `GetAt`'s out-of-bounds default of zero/empty).
 
-    u32 Find(u8list     a, u8     value)
-    u32 Find(i8list     a, i8     value)
-    u32 Find(u16list    a, u16    value)
-    u32 Find(i16list    a, i16    value)
-    u32 Find(u32list    a, u32    value)
-    u32 Find(i32list    a, i32    value)
-    u32 Find(u64list    a, u64    value)
-    u32 Find(i64list    a, i64    value)
-    u32 Find(f32list    a, f32    value)
-    u32 Find(f64list    a, f64    value)
-    u32 Find(stringlist a, string value)
+    u64 Find(u8list     a, u8     value)
+    u64 Find(i8list     a, i8     value)
+    u64 Find(u16list    a, u16    value)
+    u64 Find(i16list    a, i16    value)
+    u64 Find(u32list    a, u32    value)
+    u64 Find(i32list    a, i32    value)
+    u64 Find(u64list    a, u64    value)
+    u64 Find(i64list    a, i64    value)
+    u64 Find(f32list    a, f32    value)
+    u64 Find(f64list    a, f64    value)
+    u64 Find(stringlist a, string value)
 
 ## FindSorted
-Binary-search version of `Find`: O(log n) instead of O(n). The caller **must** guarantee `a` is sorted in ascending order (lexicographic order for `stringlist`); otherwise the result is unspecified. Returns `u32max` (same miss sentinel as `Find`) when `value` is absent, and the index of the first equal element when duplicates exist (same as `std::lower_bound`).
+Binary-search version of `Find`: O(log n) instead of O(n). The caller **must** guarantee `a` is sorted in ascending order (lexicographic order for `stringlist`); otherwise the result is unspecified. Returns `u64max` (same miss sentinel as `Find`) when `value` is absent, and the index of the first equal element when duplicates exist (same as `std::lower_bound`).
 
 Use this over `Find` when the key list is large and known to be sorted (e.g. a pre-sorted dimension table).
 
-    u32 FindSorted(u8list     a, u8     value)
-    u32 FindSorted(i8list     a, i8     value)
-    u32 FindSorted(u16list    a, u16    value)
-    u32 FindSorted(i16list    a, i16    value)
-    u32 FindSorted(u32list    a, u32    value)
-    u32 FindSorted(i32list    a, i32    value)
-    u32 FindSorted(u64list    a, u64    value)
-    u32 FindSorted(i64list    a, i64    value)
-    u32 FindSorted(f32list    a, f32    value)
-    u32 FindSorted(f64list    a, f64    value)
-    u32 FindSorted(stringlist a, string value)
+    u64 FindSorted(u8list     a, u8     value)
+    u64 FindSorted(i8list     a, i8     value)
+    u64 FindSorted(u16list    a, u16    value)
+    u64 FindSorted(i16list    a, i16    value)
+    u64 FindSorted(u32list    a, u32    value)
+    u64 FindSorted(i32list    a, i32    value)
+    u64 FindSorted(u64list    a, u64    value)
+    u64 FindSorted(i64list    a, i64    value)
+    u64 FindSorted(f32list    a, f32    value)
+    u64 FindSorted(f64list    a, f64    value)
+    u64 FindSorted(stringlist a, string value)
 
 ## FindMiss
-Zero-arg function that returns the lookup-miss sentinel (`u32max`, i.e. `std::numeric_limits<uint32_t>::max()`). Use this instead of spelling out `4294967295u32` when you need to compare against the miss value, e.g. `Find(keys, k) != FindMiss()`. Being a read-only pure function with no inputs, it is constant-folded at JIT time and has zero runtime cost.
+Zero-arg function that returns the lookup-miss sentinel (`u64max`, i.e. `std::numeric_limits<uint64_t>::max()`). Use this instead of spelling out `18446744073709551615u64` when you need to compare against the miss value, e.g. `Find(keys, k) != FindMiss()`. Being a read-only pure function with no inputs, it is constant-folded at JIT time and has zero runtime cost.
 
-    u32 FindMiss()
+    u64 FindMiss()
 
 
 ## ListCompactPositions
-Takes a `u32list` produced by `ListLookupIndex` and returns the positions in `a` that hit (i.e. the indices in the raw list whose value is **not** the miss sentinel `u32max`). Useful for building the filtered a-side of a join.
+Takes a `u64list` produced by `ListLookupIndex` and returns the positions in `a` that hit (i.e. the indices in the raw list whose value is **not** the miss sentinel `u64max`). Useful for building the filtered a-side of a join.
 
 Output length equals the number of hits; preserves the original order.
 
-    u32list ListCompactPositions(u32list raw)
+    u64list ListCompactPositions(u64list raw)
 
 ## ListCompactIndex
-Takes a `u32list` produced by `ListLookupIndex` and returns the looked-up b-side indices themselves, skipping miss entries. Useful for directly gathering a b-side column aligned to the hit subset of a.
+Takes a `u64list` produced by `ListLookupIndex` and returns the looked-up b-side indices themselves, skipping miss entries. Useful for directly gathering a b-side column aligned to the hit subset of a.
 
 Output length equals the number of hits; preserves the original order.
 
-    u32list ListCompactIndex(u32list raw)
+    u64list ListCompactIndex(u64list raw)
 
 ## ListGather
-Element-wise gather from a `values` list using a `u32list` of positions. For each `k`, if `idx[k] < values.len` the output is `values[idx[k]]`, otherwise it is the supplied `default_value`. This is the typical "realign a b-side column to the a-side shape" kernel of a join.
+Element-wise gather from a `values` list using a `u64list` of positions. For each `k`, if `idx[k] < values.len` the output is `values[idx[k]]`, otherwise it is the supplied `default_value`. This is the typical "realign a b-side column to the a-side shape" kernel of a join.
 
 The output length always equals `idx.len`.
 
-    u8list     ListGather(u8list     values, u32list idx, u8     default_value)
-    i8list     ListGather(i8list     values, u32list idx, i8     default_value)
-    u16list    ListGather(u16list    values, u32list idx, u16    default_value)
-    i16list    ListGather(i16list    values, u32list idx, i16    default_value)
-    u32list    ListGather(u32list    values, u32list idx, u32    default_value)
-    i32list    ListGather(i32list    values, u32list idx, i32    default_value)
-    u64list    ListGather(u64list    values, u32list idx, u64    default_value)
-    i64list    ListGather(i64list    values, u32list idx, i64    default_value)
-    f32list    ListGather(f32list    values, u32list idx, f32    default_value)
-    f64list    ListGather(f64list    values, u32list idx, f64    default_value)
-    stringlist ListGather(stringlist values, u32list idx, string default_value)
+    u8list     ListGather(u8list     values, u64list idx, u8     default_value)
+    i8list     ListGather(i8list     values, u64list idx, i8     default_value)
+    u16list    ListGather(u16list    values, u64list idx, u16    default_value)
+    i16list    ListGather(i16list    values, u64list idx, i16    default_value)
+    u32list    ListGather(u32list    values, u64list idx, u32    default_value)
+    i32list    ListGather(i32list    values, u64list idx, i32    default_value)
+    u64list    ListGather(u64list    values, u64list idx, u64    default_value)
+    i64list    ListGather(i64list    values, u64list idx, i64    default_value)
+    f32list    ListGather(f32list    values, u64list idx, f32    default_value)
+    f64list    ListGather(f64list    values, u64list idx, f64    default_value)
+    stringlist ListGather(stringlist values, u64list idx, string default_value)
 
 ## Bucketize
 Classify each element of `values` into a half-open bin defined by an
@@ -1562,15 +1588,16 @@ i.e. left-closed / right-open. Result has the same length as `values`.
 * `boundaries` **must** be sorted ascending; like `FindSorted`, the result
   is unspecified otherwise (no runtime check).
 
-Implementation is `std::lower_bound`, O(log n) per value.
+Implementation uses a linear scan for up to 16 boundaries, otherwise
+`std::upper_bound`, O(log n) per value.
 
-    u32list Bucketize(u8list  values, u8list  boundaries)
-    u32list Bucketize(i8list  values, i8list  boundaries)
-    u32list Bucketize(u16list values, u16list boundaries)
-    u32list Bucketize(i16list values, i16list boundaries)
-    u32list Bucketize(u32list values, u32list boundaries)
-    u32list Bucketize(i32list values, i32list boundaries)
-    u32list Bucketize(u64list values, u64list boundaries)
-    u32list Bucketize(i64list values, i64list boundaries)
-    u32list Bucketize(f32list values, f32list boundaries)
-    u32list Bucketize(f64list values, f64list boundaries)
+    u64list Bucketize(u8list  values, u8list  boundaries)
+    u64list Bucketize(i8list  values, i8list  boundaries)
+    u64list Bucketize(u16list values, u16list boundaries)
+    u64list Bucketize(i16list values, i16list boundaries)
+    u64list Bucketize(u32list values, u32list boundaries)
+    u64list Bucketize(i32list values, i32list boundaries)
+    u64list Bucketize(u64list values, u64list boundaries)
+    u64list Bucketize(i64list values, i64list boundaries)
+    u64list Bucketize(f32list values, f32list boundaries)
+    u64list Bucketize(f64list values, f64list boundaries)

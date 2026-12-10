@@ -50,7 +50,7 @@ TEST(StringFunctionTest, Test2) {
   RetType ret;
   std::vector<std::string> value = {"abcde"};
   ASSERT_TRUE(athena.Execute(value.data(), &ret).ok());
-  EXPECT_EQ(std::get<uint32_t>(ret), uint32_t(101 + 5 + 3));
+  EXPECT_EQ(std::get<uint64_t>(ret), uint32_t(101 + 5 + 3));
 }
 
 TEST(StringFunctionTest, Test3) {

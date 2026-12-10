@@ -249,9 +249,37 @@ TEST(SaveLoadTest, CompileRecoversFromMissingCodegenDependency) {
   EXPECT_EQ(std::get<int32_t>(result), 42);
 }
 
+TEST(SaveLoadTest, GroupIndex64BitIDsRoundTrip) {
+  auto reg = MakeRegistry();
+  for (bool string_keys : {false, true}) {
+    SCOPED_TRACE(string_keys);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    if (string_keys) {
+      args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<std::string>{"a", "b", "a"}));
+    } else {
+      args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{10, 20, 10}));
+    }
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("GroupIndex", std::move(args));
+    ExecEngine source(SaveCapableOption());
+    auto status = source.Compile(node, reg);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    std::string blob;
+    ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+    ExecEngine loaded;
+    status = loaded.LoadCompiled(blob, reg);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    for (ExecEngine *current : {&source, &loaded}) {
+      RetType result;
+      status = current->Execute(nullptr, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 0}));
+    }
+  }
+}
+
 TEST(SaveLoadTest, GroupSumSugarRoundTrip) {
   auto reg = MakeRegistry();
-  auto node = MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint32_t>{0, 1, 0});
+  auto node = MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint64_t>{0, 1, 0});
   ExecEngine src(SaveCapableOption());
   ASSERT_TRUE(src.Compile(node, reg).ok());
   RetType result;
@@ -270,12 +298,12 @@ TEST(SaveLoadTest, GroupSumSugarRoundTrip) {
 TEST(SaveLoadTest, LookupIndexInternalHelpersRoundTrip) {
   auto reg = MakeRegistry();
   auto node = MakeListCall("ListLookupIndex", std::vector<int32_t>{10, 20, 30}, std::vector<int32_t>{30, 10});
-  const std::vector<uint32_t> expected{1, std::numeric_limits<uint32_t>::max(), 0};
+  const std::vector<uint64_t> expected{1, std::numeric_limits<uint64_t>::max(), 0};
   ExecEngine src(SaveCapableOption());
   ASSERT_TRUE(src.Compile(node, reg).ok());
   RetType result;
   ASSERT_TRUE(src.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 
   std::string blob;
   ASSERT_TRUE(src.SaveCompiled(&blob).ok());
@@ -283,7 +311,83 @@ TEST(SaveLoadTest, LookupIndexInternalHelpersRoundTrip) {
   ExecEngine dst;
   ASSERT_TRUE(dst.LoadCompiled(blob, reg_load).ok());
   ASSERT_TRUE(dst.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<std::vector<uint32_t>>(result), expected);
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
+}
+
+TEST(SaveLoadTest, Compact64BitPositionsRoundTrip) {
+  const uint64_t miss = std::numeric_limits<uint64_t>::max();
+  const std::vector<uint64_t> raw = {uint64_t{1} << 32, miss, std::numeric_limits<uint32_t>::max(),
+                                     uint64_t{1} << 63};
+  auto reg = MakeRegistry();
+  for (const std::string name : {"ListCompactPositions", "ListCompactIndex"}) {
+    SCOPED_TRACE(name);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(raw));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(name, std::move(args));
+    ExecEngine source(SaveCapableOption());
+    auto status = source.Compile(node, reg);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    std::string blob;
+    ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+    ExecEngine loaded;
+    auto load_reg = MakeRegistry();
+    status = loaded.LoadCompiled(blob, load_reg);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    const std::vector<uint64_t> expected = name == "ListCompactPositions"
+                                              ? std::vector<uint64_t>{0, 2, 3}
+                                              : std::vector<uint64_t>{raw[0], raw[2], raw[3]};
+    for (ExecEngine* current : {&source, &loaded}) {
+      RetType result;
+      status = current->Execute(nullptr, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
+    }
+  }
+}
+
+TEST(SaveLoadTest, Gather64BitPositionsRoundTrip) {
+  auto reg = MakeRegistry();
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{10, 20}));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(
+      std::vector<uint64_t>{1, uint64_t{1} << 32, uint64_t{1} << 63, std::numeric_limits<uint64_t>::max()}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{-1}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("ListGather", std::move(args));
+  ExecEngine source(SaveCapableOption());
+  auto status = source.Compile(node, reg);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  ExecEngine loaded;
+  auto load_reg = MakeRegistry();
+  status = loaded.LoadCompiled(blob, load_reg);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  for (ExecEngine* current : {&source, &loaded}) {
+    RetType result;
+    status = current->Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{20, -1, -1, -1}));
+  }
+}
+
+TEST(SaveLoadTest, Bucketize64BitResultRoundTrip) {
+  auto reg = MakeRegistry();
+  auto node = MakeListCall("Bucketize", std::vector<uint32_t>{0, 10, 20, 30}, std::vector<uint32_t>{10, 20});
+  ExecEngine source(SaveCapableOption());
+  auto status = source.Compile(node, reg);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  ExecEngine loaded;
+  auto load_reg = MakeRegistry();
+  status = loaded.LoadCompiled(blob, load_reg);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  for (ExecEngine* current : {&source, &loaded}) {
+    RetType result;
+    status = current->Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 2, 2}));
+  }
 }
 
 TEST(SaveLoadTest, MathLibraryCallRoundTrip) {
@@ -416,7 +520,7 @@ TEST(SaveLoadTest, BatchFunctionDependenciesRoundTrip) {
   auto reg = MakeRegistryWithExecCtxValue();
   std::vector<std::unique_ptr<ExecNode>> nodes;
   nodes.emplace_back(MakeExecCtxValueCall(false));
-  nodes.emplace_back(MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint32_t>{0, 1, 0}));
+  nodes.emplace_back(MakeListCall("GroupSum", std::vector<int64_t>{10, 20, 30}, std::vector<uint64_t>{0, 1, 0}));
   BatchExecEngine src(SaveCapableOption());
   ASSERT_TRUE(src.Compile(nodes, reg).ok());
   std::vector<RetType> results;
@@ -550,6 +654,24 @@ TEST(SaveLoadTest, LoadRejectsTruncatedBlob) {
   ExecEngine dst;
   auto st = dst.LoadCompiled(truncated, reg);
   EXPECT_FALSE(st.ok()) << "Truncated blob should be rejected";
+}
+
+TEST(SaveLoadTest, LoadRejectsLegacy32BitLengthABI) {
+  auto reg = MakeRegistry();
+  std::unique_ptr<ExecNode> node = std::make_unique<ConstantValueNode>(int32_t{1});
+  ExecEngine source(SaveCapableOption());
+  ASSERT_TRUE(source.Compile(node, reg).ok());
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  ASSERT_GE(blob.size(), 8U);
+  EXPECT_EQ(static_cast<uint8_t>(blob[4]), 3U);
+  // The u32 little-endian format version follows the four-byte magic.
+  blob[4] = 2;
+  blob[5] = blob[6] = blob[7] = 0;
+  ExecEngine loaded;
+  const auto status = loaded.LoadCompiled(blob, reg);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("format version 2"), std::string::npos) << status.ToString();
 }
 
 TEST(SaveLoadTest, LoadRejectsTamperedLLVMVersion) {

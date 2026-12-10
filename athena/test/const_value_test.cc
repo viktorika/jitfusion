@@ -636,7 +636,7 @@ TEST(ConstValueTest, Test4) {
 TEST(ConstValueTest, QuotedStringsDecodeCppEscapes) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen("\n"))dsl", uint32_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen("\n"))dsl", uint64_t{1}));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("a\"b")", std::string("a\"b")));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"('a\'b')", std::string("a'b")));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"("\\\?\a\b\f\n\r\t\v")", std::string("\\?\a\b\f\n\r\t\v")));
@@ -647,7 +647,7 @@ TEST(ConstValueTest, QuotedStringsDecodeCppEscapes) {
 TEST(ConstValueTest, RawStringsPreserveBytesAndMatchDelimiters) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen(R"(\n)"))dsl", uint32_t{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(StringLen(R"(\n)"))dsl", uint64_t{2}));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"()")dsl", std::string()));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"(C:\new\test\)")dsl", std::string(R"(C:\new\test\)")));
   ASSERT_NO_FATAL_FAILURE(CheckScalarLiteral(registry, R"dsl(R"tag(first)"

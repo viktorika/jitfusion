@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 14:48:23
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:35:09
+ * @Last Modified time: 2026-12-10 16:23:31
  */
 #include <cstring>
 #include "codegen/codegen.h"
@@ -110,7 +110,7 @@ ListType IfNotEqual(ListType a, typename ListType::CElementType cmp_value, typen
 template <typename ListType>
 ListType IfByBitmapLLRB(U8ListStruct bitmap, ListType lhs, typename ListType::CElementType rhs, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  uint32_t required_bitmap_len = (lhs.len + 7) / 8;
+  uint64_t required_bitmap_len = ((lhs.len / 8) + (lhs.len % 8 != 0));
   if (bitmap.len < required_bitmap_len) {
     exec_ctx->AddError("IfByBitmapLLRB: bitmap len is too short");
     return {nullptr, 0};
@@ -120,10 +120,10 @@ ListType IfByBitmapLLRB(U8ListStruct bitmap, ListType lhs, typename ListType::CE
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((lhs.len) * sizeof(typename ListType::CElementType)));
   result.len = lhs.len;
-  uint32_t loop_len = result.len & (~7U);
-  uint32_t i = 0;
+  uint64_t loop_len = result.len & (~uint64_t{7});
+  uint64_t i = 0;
   for (; i < loop_len; i += 8) {
-    int byte_index = i / 8;
+    uint64_t byte_index = i / 8;
     for (int j = 0; j < 8; j++) {
       result.data[i + j] = (bitmap.data[byte_index] >> j) & 1;
     }
@@ -149,7 +149,7 @@ ListType IfByBitmapLLRB(U8ListStruct bitmap, ListType lhs, typename ListType::CE
     result.data[j] = (result.data[j] > 0) ? lhs.data[j] : rhs;
   }
 #else
-  for (uint32_t j = 0; j < result.len; j++) {
+  for (uint64_t j = 0; j < result.len; j++) {
     result.data[j] = (result.data[j] > 0) ? lhs.data[j] : rhs;
   }
 #endif
@@ -159,7 +159,7 @@ ListType IfByBitmapLLRB(U8ListStruct bitmap, ListType lhs, typename ListType::CE
 template <typename ListType>
 ListType IfByBitmapLBRL(U8ListStruct bitmap, typename ListType::CElementType lhs, ListType rhs, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  uint32_t required_bitmap_len = (rhs.len + 7) / 8;
+  uint64_t required_bitmap_len = (rhs.len / 8 + (rhs.len % 8 != 0));
   if (bitmap.len < required_bitmap_len) {
     exec_ctx->AddError("IfByBitmapLBRL: bitmap len is too short");
     return {nullptr, 0};
@@ -168,10 +168,10 @@ ListType IfByBitmapLBRL(U8ListStruct bitmap, typename ListType::CElementType lhs
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((rhs.len) * sizeof(typename ListType::CElementType)));
   result.len = rhs.len;
-  uint32_t loop_len = result.len & (~7U);
-  uint32_t i = 0;
+  uint64_t loop_len = result.len & (~uint64_t{7});
+  uint64_t i = 0;
   for (; i < loop_len; i += 8) {
-    int byte_index = i / 8;
+    uint64_t byte_index = i / 8;
     for (int j = 0; j < 8; j++) {
       result.data[i + j] = (bitmap.data[byte_index] >> j) & 1;
     }
@@ -197,7 +197,7 @@ ListType IfByBitmapLBRL(U8ListStruct bitmap, typename ListType::CElementType lhs
     result.data[j] = (result.data[j] > 0) ? lhs : rhs.data[j];
   }
 #else
-  for (uint32_t j = 0; j < result.len; j++) {
+  for (uint64_t j = 0; j < result.len; j++) {
     result.data[j] = (result.data[j] > 0) ? lhs : rhs.data[j];
   }
 #endif
@@ -211,7 +211,7 @@ ListType IfByBitmapLLRL(U8ListStruct bitmap, ListType lhs, ListType rhs, void *e
     exec_ctx->AddError("IfByBitmapLLRL: lhs and rhs len mismatch");
     return {nullptr, 0};
   }
-  uint32_t required_bitmap_len = (lhs.len + 7) / 8;
+  uint64_t required_bitmap_len = (lhs.len / 8 + (lhs.len % 8 != 0));
   if (bitmap.len < required_bitmap_len) {
     exec_ctx->AddError("IfByBitmapLLRL: bitmap len is too short");
     return {nullptr, 0};
@@ -220,10 +220,10 @@ ListType IfByBitmapLLRL(U8ListStruct bitmap, ListType lhs, ListType rhs, void *e
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((lhs.len) * sizeof(typename ListType::CElementType)));
   result.len = lhs.len;
-  uint32_t loop_len = result.len & (~7U);
-  uint32_t i = 0;
+  uint64_t loop_len = result.len & (~uint64_t{7});
+  uint64_t i = 0;
   for (; i < loop_len; i += 8) {
-    int byte_index = i / 8;
+    uint64_t byte_index = i / 8;
     for (int j = 0; j < 8; j++) {
       result.data[i + j] = (bitmap.data[byte_index] >> j) & 1;
     }
@@ -249,7 +249,7 @@ ListType IfByBitmapLLRL(U8ListStruct bitmap, ListType lhs, ListType rhs, void *e
     result.data[j] = (result.data[j] > 0) ? lhs.data[j] : rhs.data[j];
   }
 #else
-  for (uint32_t j = 0; j < result.len; j++) {
+  for (uint64_t j = 0; j < result.len; j++) {
     result.data[j] = (result.data[j] > 0) ? lhs.data[j] : rhs.data[j];
   }
 #endif
@@ -260,14 +260,14 @@ template <typename ListType, BinaryOPType OpType>
 U8ListStruct GenBitmap(ListType a, typename ListType::CElementType b, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
   U8ListStruct result;
-  result.len = (a.len + 7) / 8;
+  result.len = (a.len / 8 + (a.len % 8 != 0));
   result.data = reinterpret_cast<U8ListStruct::CElementType *>(
       exec_ctx->arena.Allocate(result.len * sizeof(U8ListStruct::CElementType)));
   if (a.len == 0) {
     return result;
   }
-  uint32_t vec_loop_len = a.len & (~7U);
-  uint32_t i = 0;
+  uint64_t vec_loop_len = a.len & (~uint64_t{7});
+  uint64_t i = 0;
   for (; i < vec_loop_len; i += 8) {
     uint8_t mask_bit = 0;
     for (int j = 0; j < 8; ++j) {
@@ -323,14 +323,14 @@ U8ListStruct GenBitmapList(ListType a, ListType b, void *exec_context) {
   }
   auto len = a.len;
   U8ListStruct result;
-  result.len = (len + 7) / 8;
+  result.len = (len / 8 + (len % 8 != 0));
   result.data = reinterpret_cast<U8ListStruct::CElementType *>(
       exec_ctx->arena.Allocate(result.len * sizeof(U8ListStruct::CElementType)));
   if (len == 0) {
     return result;
   }
-  uint32_t vec_loop_len = len & (~7U);
-  uint32_t i = 0;
+  uint64_t vec_loop_len = len & (~uint64_t{7});
+  uint64_t i = 0;
   for (; i < vec_loop_len; i += 8) {
     uint8_t mask_bit = 0;
     for (int j = 0; j < 8; ++j) {
@@ -377,21 +377,22 @@ U8ListStruct GenBitmapList(ListType a, ListType b, void *exec_context) {
   return result;
 }
 
-template <typename ListType>
-ListType FilterByBitmap(ListType a, U8ListStruct bitmap, uint32_t bits_cnt, void *exec_context) {
+template <typename ListType, typename Count = uint64_t>
+ListType FilterByBitmap(ListType a, U8ListStruct bitmap, Count bits_cnt, void *exec_context) {
   using T = typename ListType::CElementType;
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  if ((a.len + 7) / 8 != bitmap.len) {
+  if ((a.len / 8 + (a.len % 8 != 0)) != bitmap.len) {
     exec_ctx->AddError("FilterByBitmap: bitmap len is not corresponding to list len");
     return {nullptr, 0};
   }
   ListType result;
-  result.data = reinterpret_cast<T *>(exec_ctx->arena.Allocate((bits_cnt + 1) * sizeof(T)));
+  uint64_t capacity = static_cast<uint64_t>(bits_cnt) + 1;
+  result.data = reinterpret_cast<T *>(exec_ctx->arena.Allocate(capacity * sizeof(T)));
   result.len = bits_cnt;
 
-  uint32_t cur = 0;
-  uint32_t full_bytes = a.len / 8;
-  for (uint32_t i = 0; i < full_bytes; i++) {
+  uint64_t cur = 0;
+  uint64_t full_bytes = a.len / 8;
+  for (uint64_t i = 0; i < full_bytes; i++) {
     uint8_t mask = bitmap.data[i];
     if (mask == 0) {
       continue;
@@ -411,7 +412,7 @@ ListType FilterByBitmap(ListType a, U8ListStruct bitmap, uint32_t bits_cnt, void
 
   if (full_bytes < bitmap.len) {
     uint8_t mask = bitmap.data[full_bytes];
-    uint32_t base_idx = full_bytes * 8;
+    uint64_t base_idx = full_bytes * 8;
     uint32_t valid = a.len - base_idx;
     if ((mask >> valid) != 0) {
       exec_ctx->AddError("FilterByBitmap: bitmap len is too long");
@@ -677,7 +678,7 @@ Status InitIfByBitmapLBRL(FunctionRegistry *reg) {
       FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU16, ValueType::kU16List}, ValueType::kU16List),
       reinterpret_cast<void *>(IfByBitmapLBRL<U16ListStruct>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU32, ValueType::kU32List}, ValueType::kU32List),
+      FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU64, ValueType::kU32List}, ValueType::kU32List),
       reinterpret_cast<void *>(IfByBitmapLBRL<U32ListStruct>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
       FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU64, ValueType::kU64List}, ValueType::kU64List),
@@ -1153,47 +1154,38 @@ Status InitGenNotEqualBitmapListFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
-Status InitFilterByBitmapFunc(FunctionRegistry *reg) {
+template <typename Count>
+Status InitFilterByBitmapFunc(FunctionRegistry *reg, ValueType count_type) {
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kU8List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kU8List),
-      reinterpret_cast<void *>(FilterByBitmap<U8ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kU8List, ValueType::kU8List, count_type}, ValueType::kU8List),
+      reinterpret_cast<void *>(FilterByBitmap<U8ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kU16List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kU16List),
-      reinterpret_cast<void *>(FilterByBitmap<U16ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kU16List, ValueType::kU8List, count_type}, ValueType::kU16List),
+      reinterpret_cast<void *>(FilterByBitmap<U16ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kU32List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kU32List),
-      reinterpret_cast<void *>(FilterByBitmap<U32ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kU32List, ValueType::kU8List, count_type}, ValueType::kU32List),
+      reinterpret_cast<void *>(FilterByBitmap<U32ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kU64List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kU64List),
-      reinterpret_cast<void *>(FilterByBitmap<U64ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kU64List, ValueType::kU8List, count_type}, ValueType::kU64List),
+      reinterpret_cast<void *>(FilterByBitmap<U64ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kI8List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kI8List),
-      reinterpret_cast<void *>(FilterByBitmap<I8ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kI8List, ValueType::kU8List, count_type}, ValueType::kI8List),
+      reinterpret_cast<void *>(FilterByBitmap<I8ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kI16List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kI16List),
-      reinterpret_cast<void *>(FilterByBitmap<I16ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kI16List, ValueType::kU8List, count_type}, ValueType::kI16List),
+      reinterpret_cast<void *>(FilterByBitmap<I16ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kI32List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kI32List),
-      reinterpret_cast<void *>(FilterByBitmap<I32ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kI32List, ValueType::kU8List, count_type}, ValueType::kI32List),
+      reinterpret_cast<void *>(FilterByBitmap<I32ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kI64List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kI64List),
-      reinterpret_cast<void *>(FilterByBitmap<I64ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kI64List, ValueType::kU8List, count_type}, ValueType::kI64List),
+      reinterpret_cast<void *>(FilterByBitmap<I64ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kF32List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kF32List),
-      reinterpret_cast<void *>(FilterByBitmap<F32ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kF32List, ValueType::kU8List, count_type}, ValueType::kF32List),
+      reinterpret_cast<void *>(FilterByBitmap<F32ListStruct, Count>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("FilterByBitmap", {ValueType::kF64List, ValueType::kU8List, ValueType::kU32},
-                        ValueType::kF64List),
-      reinterpret_cast<void *>(FilterByBitmap<F64ListStruct>)));
+      FunctionSignature("FilterByBitmap", {ValueType::kF64List, ValueType::kU8List, count_type}, ValueType::kF64List),
+      reinterpret_cast<void *>(FilterByBitmap<F64ListStruct, Count>)));
   return Status::OK();
 }
 
@@ -1204,13 +1196,13 @@ llvm::Value *EmitFilterByBitmapSugar(const FunctionSignature &sign, const std::v
   auto *exec_context_value = ctx.entry_function->getArg(1);
   auto *list_llvm_type = arg_llvm_type_list.at(0);
 
-  auto *i32_ty = llvm::Type::getInt32Ty(ctx.context);
+  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
   auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
   auto *u8list_llvm_type = ctx.complex_type.u8list_type;
 
-  // CountBits(bitmap) -> u32
-  FunctionSignature count_bits_sign("CountBits", {ValueType::kU8List}, ValueType::kU32);
-  auto *count_bits_func_type = llvm::FunctionType::get(i32_ty, {u8list_llvm_type}, false);
+  // CountBits(bitmap) -> u64
+  FunctionSignature count_bits_sign("CountBits", {ValueType::kU8List}, ValueType::kU64);
+  auto *count_bits_func_type = llvm::FunctionType::get(i64_ty, {u8list_llvm_type}, false);
   llvm::FunctionCallee count_bits_callee =
       ctx.module.getOrInsertFunction(count_bits_sign.ToString(), count_bits_func_type);
   llvm::Value *bits_cnt_value = ctx.builder.CreateCall(count_bits_callee, {bitmap_value}, "bits_cnt");
@@ -1223,10 +1215,10 @@ llvm::Value *EmitFilterByBitmapSugar(const FunctionSignature &sign, const std::v
   // the FunctionNode codegen path that auto-injects exec_ctx and emits
   // calls under the ctx-bearing name.
   FunctionSignature filter_sign("FilterByBitmap",
-                                {sign.GetParamTypes().at(0), ValueType::kU8List, ValueType::kU32, ValueType::kPtr},
+                                {sign.GetParamTypes().at(0), ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
                                 sign.GetRetType());
   auto *filter_func_type =
-      llvm::FunctionType::get(list_llvm_type, {list_llvm_type, u8list_llvm_type, i32_ty, ptr_ty}, false);
+      llvm::FunctionType::get(list_llvm_type, {list_llvm_type, u8list_llvm_type, i64_ty, ptr_ty}, false);
   llvm::FunctionCallee filter_callee = ctx.module.getOrInsertFunction(filter_sign.ToString(), filter_func_type);
   return ctx.builder.CreateCall(filter_callee, {list_value, bitmap_value, bits_cnt_value, exec_context_value},
                                 "filter_by_bitmap");
@@ -1292,7 +1284,8 @@ Status InitFilterFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(InitGenLessEqualBitmapListFunc(reg));
   JF_RETURN_NOT_OK(InitGenNotEqualBitmapFunc(reg));
   JF_RETURN_NOT_OK(InitGenNotEqualBitmapListFunc(reg));
-  JF_RETURN_NOT_OK(InitFilterByBitmapFunc(reg));
+  JF_RETURN_NOT_OK(InitFilterByBitmapFunc<uint64_t>(reg, ValueType::kU64));
+  JF_RETURN_NOT_OK(InitFilterByBitmapFunc<uint32_t>(reg, ValueType::kU32));
   JF_RETURN_NOT_OK(InitFilterByBitmapSugarFunc(reg));
   return Status::OK();
 }

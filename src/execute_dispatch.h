@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 19:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 19:00:00
+ * @Last Modified time: 2026-12-10 15:09:51
  */
 /*
  * TU-private helpers for invoking a JIT'd entry function and converting
@@ -179,7 +179,7 @@ using return_stringlist_function_type = StringListStruct (*)(void*, void*, void*
               entry_arguments, &exec_ctx, nullptr);                                                                    \
       std::vector<std::string> res;                                                                                    \
       res.reserve(list.len);                                                                                           \
-      for (std::uint32_t i = 0; i < list.len; ++i) {                                                                   \
+      for (std::uint64_t i = 0; i < list.len; ++i) {                                                                   \
         res.emplace_back(list.data[i].data, list.data[i].len);                                                         \
       }                                                                                                                \
       *result = std::move(res);                                                                                        \
