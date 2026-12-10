@@ -678,7 +678,7 @@ Status InitIfByBitmapLBRL(FunctionRegistry *reg) {
       FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU16, ValueType::kU16List}, ValueType::kU16List),
       reinterpret_cast<void *>(IfByBitmapLBRL<U16ListStruct>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU64, ValueType::kU32List}, ValueType::kU32List),
+      FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU32, ValueType::kU32List}, ValueType::kU32List),
       reinterpret_cast<void *>(IfByBitmapLBRL<U32ListStruct>)));
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
       FunctionSignature("IfByBitmap", {ValueType::kU8List, ValueType::kU64, ValueType::kU64List}, ValueType::kU64List),
