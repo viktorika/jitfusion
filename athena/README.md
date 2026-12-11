@@ -58,6 +58,29 @@ Note: Variables modified inside `when` branches must maintain the same type as t
   r = a;
   ```
 
+### Logical Operator Precedence
+
+`not` and `!` are equivalent unary operators, following C++ logical-negation
+precedence. They bind more tightly than binary arithmetic, comparison, membership
+(`in`), `and`, and `or` operators. In particular:
+
+```text
+not a == b       // parsed as (not a) == b
+not a in values  // parsed as (not a) in values
+```
+
+To negate an entire comparison or membership test, use parentheses:
+
+```text
+not (a == b)
+not (a in values)
+```
+
+The same rules apply to `!`. Unlike Python, Athena does not give keyword
+`not` a lower precedence than comparisons or membership tests. For example,
+with `a = 2u8; b = 3u8;`, `not a == b` returns 0, whereas `not (a == b)`
+returns 1. Membership is a DSL operator, not a built-in C++ operator.
+
 ### String Literals
 
 Double-quoted strings decode C++ narrow-string escapes. Athena single-quoted
