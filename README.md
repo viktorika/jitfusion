@@ -208,6 +208,25 @@ You can build the athena unit test binary with the following command.
 bazel build //:athena_test
 ```
 
+Build and test all seven examples directly from the source tree; no CMake
+build or installation is required:
+
+```bash
+bazel build //examples/...
+bazel test //examples/... --test_output=errors
+```
+
+Run an individual example or test:
+
+```bash
+bazel run //examples:athena_expression_example
+bazel test //examples:athena_expression_test --test_output=all
+```
+
+Each test checks the executable's exit status and expected output.
+[examples/BUILD.bazel](examples/BUILD.bazel) defines the example targets,
+using the same source files as the CMake examples.
+
 # How to use
 For DSL input, start with the [Athena quick starts](athena/README.md#quick-start).
 The AST API exposes the following node types:
