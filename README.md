@@ -410,8 +410,9 @@ FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kU
 EXPECT_TRUE(func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadU32)).ok());
 ```
 
-When using store functions, it is recommended to set the OutputNode as a corresponding attribute, similar to the code below.
-The third parameter of RegisterStoreCFunc is used to tell jitfusion which argument is the OutputNode.
+When registering a store function, specify which parameter receives the `OutputNode` pointer.
+The third parameter of `RegisterStoreCFunc`, `output_arg_position`, is a **1-based** position in the registered C function's signature, not in the JIT entry function's signature. Valid positions range from `1` to the number of parameters; `0` is invalid.
+In the example below, `1` selects the first parameter, `output`, of `StoreF32`.
 
 ```c++
 

@@ -112,9 +112,10 @@ class FunctionRegistry {
   Status RegisterReadOnlyCFuncWithExecCtx(const FunctionSignature &func_sign, void *c_func_ptr,
                                           bool allow_override = false);
 
-  // Register StoreCFunc
-  // store_args_index is the index of the args in the function signature that is OuputNode
-  Status RegisterStoreCFunc(const FunctionSignature &func_sign, void *c_func_ptr, uint32_t store_args_index,
+  // Register a store C function. output_arg_position is the 1-based position
+  // of the parameter receiving the OutputNode pointer in func_sign.
+  // It must be in [1, func_sign.GetParamTypes().size()]; 0 is invalid.
+  Status RegisterStoreCFunc(const FunctionSignature &func_sign, void *c_func_ptr, uint32_t output_arg_position,
                             bool allow_override = false);
 
   // Register a function that satisfies the commutative property.
