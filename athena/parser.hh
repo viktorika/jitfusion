@@ -484,6 +484,7 @@ namespace athena {
       // boolean
       char dummy11[sizeof (std::unique_ptr<jitfusion::ExecNode>)];
 
+      // when_tail
       // elif_chain
       // args
       char dummy12[sizeof (std::vector<std::unique_ptr<jitfusion::ExecNode>>)];
@@ -698,12 +699,13 @@ namespace athena {
         S_infix_function = 69,                   // infix_function
         S_named_function = 70,                   // named_function
         S_when_block = 71,                       // when_block
-        S_elif_chain = 72,                       // elif_chain
-        S_block = 73,                            // block
-        S_74_1 = 74,                             // $@1
-        S_args = 75,                             // args
-        S_arg = 76,                              // arg
-        S_boolean = 77                           // boolean
+        S_when_tail = 72,                        // when_tail
+        S_elif_chain = 73,                       // elif_chain
+        S_block = 74,                            // block
+        S_75_1 = 75,                             // $@1
+        S_args = 76,                             // args
+        S_arg = 77,                              // arg
+        S_boolean = 78                           // boolean
       };
     };
 
@@ -797,6 +799,7 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (std::move (that.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (std::move (that.value));
@@ -1153,6 +1156,7 @@ namespace athena {
         value.copy< std::unique_ptr<jitfusion::ExecNode> > (that.value);
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.copy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (that.value);
@@ -1249,6 +1253,7 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (std::move (that.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (std::move (that.value));
@@ -1356,6 +1361,7 @@ switch (yykind)
         value.template destroy< std::unique_ptr<jitfusion::ExecNode> > ();
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.template destroy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > ();
@@ -2870,7 +2876,7 @@ switch (yykind)
     enum
     {
       yylast_ = 469,     ///< Last index in yytable_.
-      yynnts_ = 21,  ///< Number of nonterminal symbols.
+      yynnts_ = 22,  ///< Number of nonterminal symbols.
       yyfinal_ = 60 ///< Termination state number.
     };
 
@@ -2954,6 +2960,7 @@ switch (yykind)
         value.copy< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (that.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.copy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (that.value));
@@ -3067,6 +3074,7 @@ switch (yykind)
         value.move< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (s.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (s.value));
@@ -3176,7 +3184,7 @@ switch (yykind)
 
 #line 10 "parser.yy"
 } // athena
-#line 3180 "parser.hh"
+#line 3188 "parser.hh"
 
 
 // "%code provides" blocks.
@@ -3187,7 +3195,7 @@ switch (yykind)
 // ... and declare it for the parser's sake.
 YY_DECL;
 
-#line 3191 "parser.hh"
+#line 3199 "parser.hh"
 
 
 #endif // !YY_YY_PARSER_HH_INCLUDED

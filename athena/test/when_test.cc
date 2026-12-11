@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 12:39:48
+ * @Last Modified time: 2026-12-11 12:44:31
  */
 #include <array>
 #include <cmath>
@@ -1438,6 +1438,89 @@ TEST(WhenTest, ThreeLevelWithExpressions) {
     std::vector<float> output = {0};
     ASSERT_TRUE(athena.Execute(value.data(), output.data()).ok());
     EXPECT_NEAR(output[0], -1, 1e-5);
+  }
+}
+
+TEST(WhenTest, RejectBranchesAfterElse) {
+  AthenaPipeline athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  struct InvalidBranchCase {
+    const char* code;
+    const char* unexpected;
+    const char* location;
+  };
+  const std::array<InvalidBranchCase, 6> cases = {
+      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } else { r = 2; }\nelif false { r = 3; }", "elif",
+                        "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } elif false { r = 2; } else { r = 3; }\nelif true { r = 4; }",
+                        "elif", "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nwhen false { r = 1; } else { r = 2; }\nelse { r = 3; }", "else", "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } elif false { r = 2; } else { r = 3; }\nelse { r = 4; }", "else",
+                        "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nwhen true {\nwhen false { r = 1; } else { r = 2; }\nelif true { r = 3; }\n}", "elif",
+                        "line 4, column 1\n"},
+      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } else { r = 2; }\n// branch chain ended\nelif false { r = 3; }",
+                        "elif", "line 4, column 1\n"},
+  };
+  for (const auto& test_case : cases) {
+    SCOPED_TRACE(test_case.code);
+    auto status = athena::Status::OK();
+    ASSERT_NO_THROW(status = athena.Compile({test_case.code}, func_registry));
+    ASSERT_FALSE(status.ok());
+    const std::string message = status.ToString();
+    EXPECT_EQ(message.find("Parse Error:"), 0U) << message;
+    EXPECT_NE(message.find(std::string("syntax error, unexpected ") + test_case.unexpected), std::string::npos)
+        << message;
+    EXPECT_NE(message.find(test_case.location), std::string::npos) << message;
+  }
+}
+
+TEST(WhenTest, BranchChainFormsPreserveExecution) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  ASSERT_TRUE(
+      func_registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32),
+                                  reinterpret_cast<void*>(LoadF32))
+          .ok());
+  ASSERT_TRUE(func_registry
+                  ->RegisterStoreCFunc(
+                      FunctionSignature("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid),
+                      reinterpret_cast<void*>(StoreF32), 1)
+                  .ok());
+  struct BranchCase {
+    const char* branches;
+    std::array<float, 5> expected;
+  };
+  const std::array<BranchCase, 6> cases = {
+      BranchCase{"when a > 2 { r = 30f32; }", {99, 99, 99, 99, 30}},
+      BranchCase{"when a > 2 { r = 30f32; } else { r = -1f32; }", {-1, -1, -1, -1, 30}},
+      BranchCase{"when a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; }", {99, 99, 10, 20, 30}},
+      BranchCase{"when a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } else { r = -1f32; }",
+                 {-1, -1, 10, 20, 30}},
+      BranchCase{"when a > 2 { r = 30f32; } else { when a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } "
+                 "else { r = -1f32; } }",
+                 {-1, -1, 10, 20, 30}},
+      BranchCase{"when a > 2 { r = 30f32; } else { r = 0f32; } "
+                 "when a > 1 { r = r + 2f32; } elif a > 0 { r = r + 1f32; } else { r = r - 1f32; }",
+                 {-1, -1, 1, 2, 32}},
+  };
+  const std::array<float, 5> inputs = {-1, 0, 1, 2, 3};
+  for (const auto& test_case : cases) {
+    SCOPED_TRACE(test_case.branches);
+    AthenaPipeline athena;
+    const std::string code =
+        std::string("a = load(entry_arg, 0); r = 99f32; ") + test_case.branches + " store(output, 0, r);";
+    const auto status = athena.Compile({code}, func_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    for (size_t i = 0; i < inputs.size(); ++i) {
+      SCOPED_TRACE(inputs[i]);
+      std::array<float, 1> input = {inputs[i]};
+      std::array<float, 1> output = {0};
+      ASSERT_TRUE(athena.Execute(input.data(), output.data()).ok());
+      EXPECT_FLOAT_EQ(output[0], test_case.expected[i]);
+    }
   }
 }
 
