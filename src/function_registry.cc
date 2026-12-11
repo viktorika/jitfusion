@@ -57,11 +57,11 @@ inline void CommutantFunctionAttributeSetter(llvm::Module* m, llvm::Function* f)
 }
 
 struct StoreFunctionSetter {
-  uint32_t index;
+  uint32_t output_arg_position;
   void operator()(llvm::Module* /*m*/, llvm::Function* f) const {
     f->setDoesNotThrow();
-    f->addAttributeAtIndex(index, llvm::Attribute::get(f->getContext(), llvm::Attribute::NoAlias));
-    f->addAttributeAtIndex(index, llvm::Attribute::get(f->getContext(), llvm::Attribute::NoCapture));
+    f->addAttributeAtIndex(output_arg_position, llvm::Attribute::get(f->getContext(), llvm::Attribute::NoAlias));
+    f->addAttributeAtIndex(output_arg_position, llvm::Attribute::get(f->getContext(), llvm::Attribute::NoCapture));
     f->setOnlyAccessesArgMemory();
   }
 };
@@ -175,14 +175,14 @@ Status FunctionRegistry::RegisterReadOnlyCFuncWithExecCtx(const FunctionSignatur
 }
 
 Status FunctionRegistry::RegisterStoreCFunc(const FunctionSignature& func_sign, void* c_func_ptr,
-                                            uint32_t store_args_index, bool allow_override) {
+                                            uint32_t output_arg_position, bool allow_override) {
   if (nullptr == c_func_ptr) {
     return Status::InvalidArgument("c_func_ptr is nullptr");
   }
   FunctionStructure func_struct;
   func_struct.func_type = FunctionType::kCFunc;
   func_struct.c_func_ptr = c_func_ptr;
-  func_struct.func_attr_setter = StoreFunctionSetter{store_args_index};
+  func_struct.func_attr_setter = StoreFunctionSetter{output_arg_position};
   return RegisterFunc(func_sign, std::move(func_struct), allow_override);
 }
 
