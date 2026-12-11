@@ -167,6 +167,7 @@ YY_DECL;
 %nterm <std::unique_ptr<jitfusion::ExecNode>> boolean;
 
 %nterm <std::unique_ptr<jitfusion::ExecNode>> when_block;
+%nterm <std::vector<std::unique_ptr<jitfusion::ExecNode>>> when_tail;
 %nterm <std::vector<std::unique_ptr<jitfusion::ExecNode>>> elif_chain;
 %nterm <std::unique_ptr<jitfusion::ExecNode>> block;
 
@@ -331,7 +332,7 @@ named_function:
 ;
 
 when_block:
-  "when" expr "{" block "}" elif_chain {
+  "when" expr "{" block "}" when_tail {
     if (builder.IsExpressionMode()) {
       error(@1, "when block is not allowed in expression mode");
       YYERROR;
@@ -345,16 +346,20 @@ when_block:
   }
 ;
 
+when_tail:
+  elif_chain { $$ = std::move($1); }
+| elif_chain "else" "{" block "}" {
+    $$ = std::move($1);
+    $$.emplace_back(std::move($4));
+  }
+;
+
 elif_chain:
   %empty { $$ = std::vector<std::unique_ptr<jitfusion::ExecNode>>{}; }
 | elif_chain "elif" expr "{" block "}" {
     $$ = std::move($1);
     $$.emplace_back(std::move($3));
     $$.emplace_back(std::move($5));
-  }
-| elif_chain "else" "{" block "}" {
-    $$ = std::move($1);
-    $$.emplace_back(std::move($4));
   }
 ;
 

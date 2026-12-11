@@ -294,6 +294,7 @@ namespace athena {
         value.YY_MOVE_OR_COPY< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (that.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.YY_MOVE_OR_COPY< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (that.value));
@@ -391,6 +392,7 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (YY_MOVE (that.value));
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (YY_MOVE (that.value));
@@ -488,6 +490,7 @@ namespace athena {
         value.copy< std::unique_ptr<jitfusion::ExecNode> > (that.value);
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.copy< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (that.value);
@@ -584,6 +587,7 @@ namespace athena {
         value.move< std::unique_ptr<jitfusion::ExecNode> > (that.value);
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         value.move< std::vector<std::unique_ptr<jitfusion::ExecNode>> > (that.value);
@@ -935,6 +939,7 @@ namespace athena {
         yylhs.value.emplace< std::unique_ptr<jitfusion::ExecNode> > ();
         break;
 
+      case symbol_kind::S_when_tail: // when_tail
       case symbol_kind::S_elif_chain: // elif_chain
       case symbol_kind::S_args: // args
         yylhs.value.emplace< std::vector<std::unique_ptr<jitfusion::ExecNode>> > ();
@@ -981,79 +986,79 @@ namespace athena {
           switch (yyn)
             {
   case 2: // program: statement
-#line 203 "parser.yy"
+#line 204 "parser.yy"
             { 
     builder.AddStatement(std::move(yystack_[0].value.as < Statement > ()));
     yylhs.value.as < void* > () = nullptr;
   }
-#line 990 "parser.cc"
+#line 995 "parser.cc"
     break;
 
   case 3: // program: program statement
-#line 207 "parser.yy"
+#line 208 "parser.yy"
                     {
   builder.AddStatement(std::move(yystack_[0].value.as < Statement > ()));
   yylhs.value.as < void* > () = nullptr;
 }
-#line 999 "parser.cc"
+#line 1004 "parser.cc"
     break;
 
   case 4: // statement: "identifier" "=" expr ";"
-#line 213 "parser.yy"
+#line 214 "parser.yy"
                           { yylhs.value.as < Statement > () = Statement(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1005 "parser.cc"
+#line 1010 "parser.cc"
     break;
 
   case 5: // statement: "let" "identifier" "=" expr ";"
-#line 214 "parser.yy"
+#line 215 "parser.yy"
                                 { yylhs.value.as < Statement > () = Statement(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), true); }
-#line 1011 "parser.cc"
+#line 1016 "parser.cc"
     break;
 
   case 6: // statement: expr ";"
-#line 215 "parser.yy"
+#line 216 "parser.yy"
            { yylhs.value.as < Statement > () = Statement(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1017 "parser.cc"
+#line 1022 "parser.cc"
     break;
 
   case 7: // statement: when_block
-#line 216 "parser.yy"
+#line 217 "parser.yy"
              { yylhs.value.as < Statement > () = Statement(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1023 "parser.cc"
+#line 1028 "parser.cc"
     break;
 
   case 8: // expr: term
-#line 218 "parser.yy"
+#line 219 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1029 "parser.cc"
+#line 1034 "parser.cc"
     break;
 
   case 9: // term: literal
-#line 222 "parser.yy"
+#line 223 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1035 "parser.cc"
+#line 1040 "parser.cc"
     break;
 
   case 10: // term: function
-#line 223 "parser.yy"
+#line 224 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1041 "parser.cc"
+#line 1046 "parser.cc"
     break;
 
   case 11: // term: boolean
-#line 224 "parser.yy"
+#line 225 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1047 "parser.cc"
+#line 1052 "parser.cc"
     break;
 
   case 12: // term: "(" term ")"
-#line 225 "parser.yy"
+#line 226 "parser.yy"
                { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1053 "parser.cc"
+#line 1058 "parser.cc"
     break;
 
   case 13: // term: "identifier"
-#line 226 "parser.yy"
+#line 227 "parser.yy"
              {
     auto node = builder.MakeRefNode(yystack_[0].value.as < std::string > ());
     if (!node) {
@@ -1062,171 +1067,171 @@ namespace athena {
     }
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::move(node), yylhs.location, builder.GetSourceCode());
   }
-#line 1066 "parser.cc"
+#line 1071 "parser.cc"
     break;
 
   case 14: // term: "entry_arg"
-#line 234 "parser.yy"
+#line 235 "parser.yy"
             { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::EntryArgumentNode>(new jitfusion::EntryArgumentNode), yylhs.location, builder.GetSourceCode()); }
-#line 1072 "parser.cc"
+#line 1077 "parser.cc"
     break;
 
   case 15: // term: "exec_ctx"
-#line 235 "parser.yy"
+#line 236 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::ExecContextNode>(new jitfusion::ExecContextNode), yylhs.location, builder.GetSourceCode()); }
-#line 1078 "parser.cc"
+#line 1083 "parser.cc"
     break;
 
   case 16: // term: "output"
-#line 236 "parser.yy"
+#line 237 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::OutputNode>(new jitfusion::OutputNode), yylhs.location, builder.GetSourceCode()); }
-#line 1084 "parser.cc"
+#line 1089 "parser.cc"
     break;
 
   case 17: // literal: numeric_literal
-#line 240 "parser.yy"
+#line 241 "parser.yy"
                   { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1090 "parser.cc"
+#line 1095 "parser.cc"
     break;
 
   case 18: // literal: "string"
-#line 241 "parser.yy"
+#line 242 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(yystack_[0].value.as < std::string > ()), yylhs.location, builder.GetSourceCode()); }
-#line 1096 "parser.cc"
+#line 1101 "parser.cc"
     break;
 
   case 19: // literal: list
-#line 242 "parser.yy"
+#line 243 "parser.yy"
        { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1102 "parser.cc"
+#line 1107 "parser.cc"
     break;
 
   case 20: // literal: "true"
-#line 243 "parser.yy"
+#line 244 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(1)), yylhs.location, builder.GetSourceCode()); }
-#line 1108 "parser.cc"
+#line 1113 "parser.cc"
     break;
 
   case 21: // literal: "false"
-#line 244 "parser.yy"
+#line 245 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(0)), yylhs.location, builder.GetSourceCode()); }
-#line 1114 "parser.cc"
+#line 1119 "parser.cc"
     break;
 
   case 22: // numeric_literal: "int8"
-#line 248 "parser.yy"
+#line 249 "parser.yy"
      { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int8_t > (); }
-#line 1120 "parser.cc"
+#line 1125 "parser.cc"
     break;
 
   case 23: // numeric_literal: "int16"
-#line 249 "parser.yy"
+#line 250 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int16_t > (); }
-#line 1126 "parser.cc"
+#line 1131 "parser.cc"
     break;
 
   case 24: // numeric_literal: "int32"
-#line 250 "parser.yy"
+#line 251 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int32_t > (); }
-#line 1132 "parser.cc"
+#line 1137 "parser.cc"
     break;
 
   case 25: // numeric_literal: "int64"
-#line 251 "parser.yy"
+#line 252 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int64_t > (); }
-#line 1138 "parser.cc"
+#line 1143 "parser.cc"
     break;
 
   case 26: // numeric_literal: "uint8"
-#line 252 "parser.yy"
+#line 253 "parser.yy"
      { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint8_t > (); }
-#line 1144 "parser.cc"
+#line 1149 "parser.cc"
     break;
 
   case 27: // numeric_literal: "uint16"
-#line 253 "parser.yy"
+#line 254 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint16_t > (); }
-#line 1150 "parser.cc"
+#line 1155 "parser.cc"
     break;
 
   case 28: // numeric_literal: "uint32"
-#line 254 "parser.yy"
+#line 255 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint32_t > (); }
-#line 1156 "parser.cc"
+#line 1161 "parser.cc"
     break;
 
   case 29: // numeric_literal: "uint64"
-#line 255 "parser.yy"
+#line 256 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint64_t > (); }
-#line 1162 "parser.cc"
+#line 1167 "parser.cc"
     break;
 
   case 30: // numeric_literal: "float"
-#line 256 "parser.yy"
+#line 257 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < float > (); }
-#line 1168 "parser.cc"
+#line 1173 "parser.cc"
     break;
 
   case 31: // numeric_literal: "double"
-#line 257 "parser.yy"
+#line 258 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < double > (); }
-#line 1174 "parser.cc"
+#line 1179 "parser.cc"
     break;
 
   case 32: // numeric_element: numeric_literal
-#line 261 "parser.yy"
+#line 262 "parser.yy"
                   { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()); }
-#line 1180 "parser.cc"
+#line 1185 "parser.cc"
     break;
 
   case 33: // numeric_element: "-" numeric_element
-#line 262 "parser.yy"
+#line 263 "parser.yy"
                                 { yylhs.value.as < jitfusion::ConstantValueType > () = ApplyNumericSign(yystack_[0].value.as < jitfusion::ConstantValueType > (), true, yylhs.location); }
-#line 1186 "parser.cc"
+#line 1191 "parser.cc"
     break;
 
   case 34: // numeric_element: "+" numeric_element
-#line 263 "parser.yy"
+#line 264 "parser.yy"
                                 { yylhs.value.as < jitfusion::ConstantValueType > () = ApplyNumericSign(yystack_[0].value.as < jitfusion::ConstantValueType > (), false, yylhs.location); }
-#line 1192 "parser.cc"
+#line 1197 "parser.cc"
     break;
 
   case 35: // numeric_element: "(" numeric_element ")"
-#line 264 "parser.yy"
+#line 265 "parser.yy"
                           { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[1].value.as < jitfusion::ConstantValueType > ()); }
-#line 1198 "parser.cc"
+#line 1203 "parser.cc"
     break;
 
   case 36: // list_element: numeric_element
-#line 268 "parser.yy"
+#line 269 "parser.yy"
                   { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()); }
-#line 1204 "parser.cc"
+#line 1209 "parser.cc"
     break;
 
   case 37: // list_element: "string"
-#line 269 "parser.yy"
+#line 270 "parser.yy"
          { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < std::string > ()); }
-#line 1210 "parser.cc"
+#line 1215 "parser.cc"
     break;
 
   case 38: // list: "[" list_elements "]"
-#line 273 "parser.yy"
+#line 274 "parser.yy"
                         { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>(std::move(yystack_[1].value.as < jitfusion::ConstantListValueType > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1216 "parser.cc"
+#line 1221 "parser.cc"
     break;
 
   case 39: // list_elements: list_element
-#line 277 "parser.yy"
+#line 278 "parser.yy"
                {
     yylhs.value.as < jitfusion::ConstantListValueType > () = std::visit([](const auto& value) -> jitfusion::ConstantListValueType {
       return std::vector<std::decay_t<decltype(value)>>{value};
     }, yystack_[0].value.as < jitfusion::ConstantValueType > ());
   }
-#line 1226 "parser.cc"
+#line 1231 "parser.cc"
     break;
 
   case 40: // list_elements: list_elements "," list_element
-#line 282 "parser.yy"
+#line 283 "parser.yy"
                                  {
   if (!AppendListElement(yystack_[2].value.as < jitfusion::ConstantListValueType > (), std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()))) {
     error(yystack_[0].location, "list elements must have the same type");
@@ -1234,179 +1239,179 @@ namespace athena {
   }
   yylhs.value.as < jitfusion::ConstantListValueType > () = std::move(yystack_[2].value.as < jitfusion::ConstantListValueType > ());
 }
-#line 1238 "parser.cc"
+#line 1243 "parser.cc"
     break;
 
   case 41: // function: infix_function
-#line 292 "parser.yy"
+#line 293 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1244 "parser.cc"
+#line 1249 "parser.cc"
     break;
 
   case 42: // function: named_function
-#line 293 "parser.yy"
+#line 294 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1250 "parser.cc"
+#line 1255 "parser.cc"
     break;
 
   case 43: // infix_function: "-" term
-#line 298 "parser.yy"
+#line 299 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kMinus, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1256 "parser.cc"
+#line 1261 "parser.cc"
     break;
 
   case 44: // infix_function: "not" term
-#line 299 "parser.yy"
+#line 300 "parser.yy"
                        { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kNot, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1262 "parser.cc"
+#line 1267 "parser.cc"
     break;
 
   case 45: // infix_function: "+" term
-#line 300 "parser.yy"
+#line 301 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kPlus, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1268 "parser.cc"
+#line 1273 "parser.cc"
     break;
 
   case 46: // infix_function: "~" term
-#line 301 "parser.yy"
+#line 302 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kBitwiseNot, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1274 "parser.cc"
+#line 1279 "parser.cc"
     break;
 
   case 47: // infix_function: term "+" term
-#line 302 "parser.yy"
+#line 303 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kAdd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1280 "parser.cc"
+#line 1285 "parser.cc"
     break;
 
   case 48: // infix_function: term "-" term
-#line 303 "parser.yy"
+#line 304 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kSub, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1286 "parser.cc"
+#line 1291 "parser.cc"
     break;
 
   case 49: // infix_function: term "*" term
-#line 304 "parser.yy"
+#line 305 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kMul, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1292 "parser.cc"
+#line 1297 "parser.cc"
     break;
 
   case 50: // infix_function: term "/" term
-#line 305 "parser.yy"
+#line 306 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kDiv, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1298 "parser.cc"
+#line 1303 "parser.cc"
     break;
 
   case 51: // infix_function: term "%" term
-#line 306 "parser.yy"
+#line 307 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kMod, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1304 "parser.cc"
+#line 1309 "parser.cc"
     break;
 
   case 52: // infix_function: term "&" term
-#line 307 "parser.yy"
+#line 308 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseAnd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1310 "parser.cc"
+#line 1315 "parser.cc"
     break;
 
   case 53: // infix_function: term "|" term
-#line 308 "parser.yy"
+#line 309 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseOr, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1316 "parser.cc"
+#line 1321 "parser.cc"
     break;
 
   case 54: // infix_function: term "^" term
-#line 309 "parser.yy"
+#line 310 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseXor, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1322 "parser.cc"
+#line 1327 "parser.cc"
     break;
 
   case 55: // infix_function: term "==" term
-#line 310 "parser.yy"
+#line 311 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1328 "parser.cc"
+#line 1333 "parser.cc"
     break;
 
   case 56: // infix_function: term "!=" term
-#line 311 "parser.yy"
+#line 312 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kNotEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1334 "parser.cc"
+#line 1339 "parser.cc"
     break;
 
   case 57: // infix_function: term ">" term
-#line 312 "parser.yy"
+#line 313 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLarge, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1340 "parser.cc"
+#line 1345 "parser.cc"
     break;
 
   case 58: // infix_function: term ">=" term
-#line 313 "parser.yy"
+#line 314 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLargeEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1346 "parser.cc"
+#line 1351 "parser.cc"
     break;
 
   case 59: // infix_function: term "<" term
-#line 314 "parser.yy"
+#line 315 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLess, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1352 "parser.cc"
+#line 1357 "parser.cc"
     break;
 
   case 60: // infix_function: term "<=" term
-#line 315 "parser.yy"
+#line 316 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLessEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1358 "parser.cc"
+#line 1363 "parser.cc"
     break;
 
   case 61: // infix_function: term "<<" term
-#line 316 "parser.yy"
+#line 317 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseShiftLeft, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1364 "parser.cc"
+#line 1369 "parser.cc"
     break;
 
   case 62: // infix_function: term ">>" term
-#line 317 "parser.yy"
+#line 318 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseShiftRight, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1370 "parser.cc"
+#line 1375 "parser.cc"
     break;
 
   case 63: // named_function: "if" "(" args ")"
-#line 321 "parser.yy"
+#line 322 "parser.yy"
                     { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::IfNode>(std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1376 "parser.cc"
+#line 1381 "parser.cc"
     break;
 
   case 64: // named_function: "identifier" "(" args ")"
-#line 322 "parser.yy"
+#line 323 "parser.yy"
                            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1382 "parser.cc"
+#line 1387 "parser.cc"
     break;
 
   case 65: // named_function: "identifier" "(" ")"
-#line 323 "parser.yy"
+#line 324 "parser.yy"
                       { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[2].value.as < std::string > ()), std::vector<std::unique_ptr<ExecNode>>{}), yylhs.location, builder.GetSourceCode());}
-#line 1388 "parser.cc"
+#line 1393 "parser.cc"
     break;
 
   case 66: // named_function: term "in" term
-#line 324 "parser.yy"
+#line 325 "parser.yy"
                  {
     auto node = std::make_unique<jitfusion::FunctionNode>("in", std::vector<std::unique_ptr<jitfusion::ExecNode>>());
     node->AppendArgs(std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     node->AppendArgs(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::move(node), yylhs.location, builder.GetSourceCode());
 }
-#line 1399 "parser.cc"
+#line 1404 "parser.cc"
     break;
 
   case 67: // named_function: "switch" "(" args ")"
-#line 330 "parser.yy"
+#line 331 "parser.yy"
                         { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::SwitchNode>(std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1405 "parser.cc"
+#line 1410 "parser.cc"
     break;
 
-  case 68: // when_block: "when" expr "{" block "}" elif_chain
-#line 334 "parser.yy"
-                                       {
+  case 68: // when_block: "when" expr "{" block "}" when_tail
+#line 335 "parser.yy"
+                                      {
     if (builder.IsExpressionMode()) {
       error(yystack_[5].location, "when block is not allowed in expression mode");
       YYERROR;
@@ -1418,84 +1423,90 @@ namespace athena {
     args.insert(args.end(), std::make_move_iterator(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().begin()), std::make_move_iterator(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().end()));
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::IfBlockNode>(std::move(args)), yylhs.location, builder.GetSourceCode());
   }
-#line 1422 "parser.cc"
+#line 1427 "parser.cc"
     break;
 
-  case 69: // elif_chain: %empty
-#line 349 "parser.yy"
-         { yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::vector<std::unique_ptr<jitfusion::ExecNode>>{}; }
-#line 1428 "parser.cc"
-    break;
-
-  case 70: // elif_chain: elif_chain "elif" expr "{" block "}"
+  case 69: // when_tail: elif_chain
 #line 350 "parser.yy"
+             { yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ()); }
+#line 1433 "parser.cc"
+    break;
+
+  case 70: // when_tail: elif_chain "else" "{" block "}"
+#line 351 "parser.yy"
+                                  {
+    yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[4].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
+    yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
+  }
+#line 1442 "parser.cc"
+    break;
+
+  case 71: // elif_chain: %empty
+#line 358 "parser.yy"
+         { yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::vector<std::unique_ptr<jitfusion::ExecNode>>{}; }
+#line 1448 "parser.cc"
+    break;
+
+  case 72: // elif_chain: elif_chain "elif" expr "{" block "}"
+#line 359 "parser.yy"
                                        {
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[5].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[3].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
   }
-#line 1438 "parser.cc"
+#line 1458 "parser.cc"
     break;
 
-  case 71: // elif_chain: elif_chain "else" "{" block "}"
-#line 355 "parser.yy"
-                                  {
-    yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[4].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
-    yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
-  }
-#line 1447 "parser.cc"
-    break;
-
-  case 72: // $@1: %empty
-#line 362 "parser.yy"
+  case 73: // $@1: %empty
+#line 367 "parser.yy"
   { builder.EnterBlock(); }
-#line 1453 "parser.cc"
+#line 1464 "parser.cc"
     break;
 
-  case 73: // block: $@1 program
-#line 362 "parser.yy"
+  case 74: // block: $@1 program
+#line 367 "parser.yy"
                                     { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = builder.LeaveBlock(); }
-#line 1459 "parser.cc"
+#line 1470 "parser.cc"
     break;
 
-  case 74: // args: arg
-#line 366 "parser.yy"
+  case 75: // args: arg
+#line 371 "parser.yy"
       {
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::vector<std::unique_ptr<jitfusion::ExecNode>>{};
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
   }
-#line 1468 "parser.cc"
+#line 1479 "parser.cc"
     break;
 
-  case 75: // args: args "," arg
-#line 370 "parser.yy"
+  case 76: // args: args "," arg
+#line 375 "parser.yy"
                {
     yystack_[2].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[2].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
   }
-#line 1477 "parser.cc"
+#line 1488 "parser.cc"
     break;
 
-  case 76: // arg: term
-#line 377 "parser.yy"
-       { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1483 "parser.cc"
-    break;
-
-  case 77: // boolean: term "and" term
-#line 381 "parser.yy"
-                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kAnd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1489 "parser.cc"
-    break;
-
-  case 78: // boolean: term "or" term
+  case 77: // arg: term
 #line 382 "parser.yy"
+       { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
+#line 1494 "parser.cc"
+    break;
+
+  case 78: // boolean: term "and" term
+#line 386 "parser.yy"
+                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kAnd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
+#line 1500 "parser.cc"
+    break;
+
+  case 79: // boolean: term "or" term
+#line 387 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kOr, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1495 "parser.cc"
+#line 1506 "parser.cc"
     break;
 
 
-#line 1499 "parser.cc"
+#line 1510 "parser.cc"
 
             default:
               break;
@@ -1688,7 +1699,8 @@ namespace athena {
   "NEG", "$accept", "program", "statement", "expr", "term", "literal",
   "numeric_literal", "numeric_element", "list_element", "list",
   "list_elements", "function", "infix_function", "named_function",
-  "when_block", "elif_chain", "block", "$@1", "args", "arg", "boolean", YY_NULLPTR
+  "when_block", "when_tail", "elif_chain", "block", "$@1", "args", "arg",
+  "boolean", YY_NULLPTR
     };
     return yy_sname[yysymbol];
   }
@@ -1977,7 +1989,8 @@ namespace athena {
      103,   103,   -41,   -41,   -41,   395,   415,   435,    70,    70,
      149,   149,    96,    96,    96,    96,    80,    85,   143,   -41,
      245,   -41,   -41,   -41,   -41,   -41,   -41,   -41,   143,   -41,
-      10,   245,    88,    89,   -41,   -41,   109,   110,   -41,   -41
+     -41,    10,   245,    88,    89,   -41,   -41,   109,   110,   -41,
+     -41
   };
 
   const signed char
@@ -1991,35 +2004,36 @@ namespace athena {
        0,     0,     0,    37,    32,    36,    39,     0,     0,     0,
        1,     3,     6,     0,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,    72,    76,     0,    74,     0,    12,    33,
-      34,     0,     0,    38,    65,     0,     0,    66,    77,    78,
+       0,     0,     0,    73,    77,     0,    75,     0,    12,    33,
+      34,     0,     0,    38,    65,     0,     0,    66,    78,    79,
       48,    47,    49,    50,    51,    53,    54,    52,    61,    62,
       55,    56,    59,    60,    57,    58,     0,     0,     0,    63,
-       0,    67,    35,    40,    64,     4,     5,    69,    73,    75,
-      68,     0,     0,     0,    72,    72,     0,     0,    71,    70
+       0,    67,    35,    40,    64,     4,     5,    71,    74,    76,
+      68,    69,     0,     0,     0,    73,    73,     0,     0,    70,
+      72
   };
 
   const signed char
   Parser::yypgoto_[] =
   {
-     -41,     1,   -26,    -2,    -4,   -41,    -9,   -40,    38,   -41,
-     -41,   -41,   -41,   -41,   -41,   -41,   -27,   -41,    34,    32,
-     -41
+     -41,     1,   -26,    -2,    -4,   -41,    -9,   -40,    37,   -41,
+     -41,   -41,   -41,   -41,   -41,   -41,   -41,   -28,   -41,    34,
+      32,   -41
   };
 
   const unsigned char
   Parser::yydefgoto_[] =
   {
        0,    28,    29,    30,    31,    32,    33,    55,    56,    34,
-      57,    35,    36,    37,    38,   130,   117,   118,    85,    86,
-      39
+      57,    35,    36,    37,    38,   130,   131,   117,   118,    85,
+      86,    39
   };
 
   const unsigned char
   Parser::yytable_[] =
   {
       42,    45,    61,    54,    46,    47,    48,    49,   119,   121,
-      89,    90,    91,    63,    50,    51,   131,   132,    52,    66,
+      89,    90,    91,    63,    50,    51,   132,   133,    52,    66,
       67,    68,    69,   120,   120,    70,    71,    72,    73,    40,
       74,    75,    76,    43,    77,    78,    79,    80,    81,    84,
       84,    54,    54,    54,    17,    18,    19,    20,    21,    22,
@@ -2028,12 +2042,12 @@ namespace athena {
      108,   109,   110,   111,   112,   113,   114,   115,    87,    58,
      116,   124,    62,    54,    82,    66,    67,    68,    69,    59,
       60,    70,    95,     1,     2,     3,   120,    58,     4,   122,
-       5,    83,    61,     6,     7,     8,     9,   136,   137,    10,
+       5,    83,    61,     6,     7,     8,     9,   137,   138,    10,
      125,    66,    67,    68,    69,    11,    84,    70,   126,   128,
-      68,    69,    74,    75,    70,   127,    12,   134,   135,   133,
-     123,    13,    14,    15,    16,    17,    18,    19,    20,    21,
-      22,    23,    24,    25,    26,    27,     1,     2,     3,   138,
-     139,     4,   129,     5,     0,     0,     6,     7,     8,     9,
+      68,    69,    74,    75,    70,   127,    12,   135,   136,   123,
+     134,    13,    14,    15,    16,    17,    18,    19,    20,    21,
+      22,    23,    24,    25,    26,    27,     1,     2,     3,   139,
+     140,     4,   129,     5,     0,     0,     6,     7,     8,     9,
        0,     0,    10,     0,    66,    67,    68,    69,    11,     0,
       70,     0,     0,     0,     0,    74,    75,     0,     0,    12,
       78,    79,    80,    81,    13,    14,    15,    16,    17,    18,
@@ -2080,10 +2094,10 @@ namespace athena {
       74,    75,    76,    77,    78,    79,    80,    81,    44,    19,
       82,    20,    38,    92,    29,    15,    16,    17,    18,    29,
        0,    21,    58,     3,     4,     5,    35,    19,     8,    20,
-      10,    39,   128,    13,    14,    15,    16,   134,   135,    19,
+      10,    39,   128,    13,    14,    15,    16,   135,   136,    19,
       38,    15,    16,    17,    18,    25,   120,    21,    38,   118,
-      17,    18,    26,    27,    21,    40,    36,    39,    39,   131,
-      92,    41,    42,    43,    44,    45,    46,    47,    48,    49,
+      17,    18,    26,    27,    21,    40,    36,    39,    39,    92,
+     132,    41,    42,    43,    44,    45,    46,    47,    48,    49,
       50,    51,    52,    53,    54,    55,     3,     4,     5,    40,
       40,     8,   120,    10,    -1,    -1,    13,    14,    15,    16,
       -1,    -1,    19,    -1,    15,    16,    17,    18,    25,    -1,
@@ -2125,17 +2139,18 @@ namespace athena {
        0,     3,     4,     5,     8,    10,    13,    14,    15,    16,
       19,    25,    36,    41,    42,    43,    44,    45,    46,    47,
       48,    49,    50,    51,    52,    53,    54,    55,    58,    59,
-      60,    61,    62,    63,    66,    68,    69,    70,    71,    77,
+      60,    61,    62,    63,    66,    68,    69,    70,    71,    78,
       44,    44,    60,    19,    19,    61,    61,    61,    61,    61,
       15,    16,    19,    55,    63,    64,    65,    67,    19,    29,
        0,    59,    38,     9,    11,    12,    15,    16,    17,    18,
       21,    22,    23,    24,    26,    27,    28,    30,    31,    32,
-      33,    34,    29,    39,    61,    75,    76,    75,    20,    64,
-      64,    64,    35,    37,    20,    75,    60,    61,    61,    61,
+      33,    34,    29,    39,    61,    76,    77,    76,    20,    64,
+      64,    64,    35,    37,    20,    76,    60,    61,    61,    61,
       61,    61,    61,    61,    61,    61,    61,    61,    61,    61,
-      61,    61,    61,    61,    61,    61,    60,    73,    74,    20,
-      35,    20,    20,    65,    20,    38,    38,    40,    58,    76,
-      72,     6,     7,    60,    39,    39,    73,    73,    40,    40
+      61,    61,    61,    61,    61,    61,    60,    74,    75,    20,
+      35,    20,    20,    65,    20,    38,    38,    40,    58,    77,
+      72,    73,     6,     7,    60,    39,    39,    74,    74,    40,
+      40
   };
 
   const signed char
@@ -2148,7 +2163,7 @@ namespace athena {
       67,    68,    68,    69,    69,    69,    69,    69,    69,    69,
       69,    69,    69,    69,    69,    69,    69,    69,    69,    69,
       69,    69,    69,    70,    70,    70,    70,    70,    71,    72,
-      72,    72,    74,    73,    75,    75,    76,    77,    77
+      72,    73,    73,    75,    74,    76,    76,    77,    78,    78
   };
 
   const signed char
@@ -2160,8 +2175,8 @@ namespace athena {
        1,     1,     1,     2,     2,     3,     1,     1,     3,     1,
        3,     1,     1,     2,     2,     2,     2,     3,     3,     3,
        3,     3,     3,     3,     3,     3,     3,     3,     3,     3,
-       3,     3,     3,     4,     4,     3,     3,     4,     6,     0,
-       6,     5,     0,     2,     1,     3,     1,     3,     3
+       3,     3,     3,     4,     4,     3,     3,     4,     6,     1,
+       5,     0,     6,     0,     2,     1,     3,     1,     3,     3
   };
 
 
@@ -2171,14 +2186,14 @@ namespace athena {
   const short
   Parser::yyrline_[] =
   {
-       0,   203,   203,   207,   213,   214,   215,   216,   218,   222,
-     223,   224,   225,   226,   234,   235,   236,   240,   241,   242,
-     243,   244,   248,   249,   250,   251,   252,   253,   254,   255,
-     256,   257,   261,   262,   263,   264,   268,   269,   273,   277,
-     282,   292,   293,   298,   299,   300,   301,   302,   303,   304,
-     305,   306,   307,   308,   309,   310,   311,   312,   313,   314,
-     315,   316,   317,   321,   322,   323,   324,   330,   334,   349,
-     350,   355,   362,   362,   366,   370,   377,   381,   382
+       0,   204,   204,   208,   214,   215,   216,   217,   219,   223,
+     224,   225,   226,   227,   235,   236,   237,   241,   242,   243,
+     244,   245,   249,   250,   251,   252,   253,   254,   255,   256,
+     257,   258,   262,   263,   264,   265,   269,   270,   274,   278,
+     283,   293,   294,   299,   300,   301,   302,   303,   304,   305,
+     306,   307,   308,   309,   310,   311,   312,   313,   314,   315,
+     316,   317,   318,   322,   323,   324,   325,   331,   335,   350,
+     351,   358,   359,   367,   367,   371,   375,   382,   386,   387
   };
 
   void
@@ -2211,9 +2226,9 @@ namespace athena {
 
 #line 10 "parser.yy"
 } // athena
-#line 2215 "parser.cc"
+#line 2230 "parser.cc"
 
-#line 384 "parser.yy"
+#line 389 "parser.yy"
 
 
 void athena::Parser::error(const location_type &l, const std::string &m) {
