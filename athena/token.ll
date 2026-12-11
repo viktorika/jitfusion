@@ -245,6 +245,7 @@ raw_delimiter [-a-zA-Z0-9_{}\[\]#<>%:;.?*+/^&|~!=,\"']{0,16}
                                 }
                                 loc.step();
                               }
+"/*"                          throw athena::Parser::syntax_error(loc, "unterminated block comment");
 
 "let"         return  athena::Parser::make_LET                         (loc);
 "when"        return  athena::Parser::make_WHEN                        (loc);
@@ -256,19 +257,19 @@ raw_delimiter [-a-zA-Z0-9_{}\[\]#<>%:;.?*+/^&|~!=,\"']{0,16}
 "}"           return  athena::Parser::make_RBRACE                      (loc);
 ";"           return  athena::Parser::make_SEMI                        (loc);
 
-"in"          return  athena::Parser::make_IN                          (loc);      
-(not|!)       return  athena::Parser::make_NOT                         (loc);     
-(and|&&)      return  athena::Parser::make_AND                         (loc);     
-(or|\|\|)     return  athena::Parser::make_OR                          (loc);      
-"true"        return  athena::Parser::make_TRUE                        (loc);      
-"false"       return  athena::Parser::make_FALSE                       (loc);      
-"-"           return  athena::Parser::make_MINUS                       (loc);   
-"+"           return  athena::Parser::make_PLUS                        (loc);    
-"*"           return  athena::Parser::make_STAR                        (loc);    
-"/"           return  athena::Parser::make_SLASH                       (loc);   
-"("           return  athena::Parser::make_LPAREN                      (loc);  
-")"           return  athena::Parser::make_RPAREN                      (loc);  
-"%"           return  athena::Parser::make_MODOLO                      (loc);  
+"in"          return  athena::Parser::make_IN                          (loc);
+(not|!)       return  athena::Parser::make_NOT                         (loc);
+(and|&&)      return  athena::Parser::make_AND                         (loc);
+(or|\|\|)     return  athena::Parser::make_OR                          (loc);
+"true"        return  athena::Parser::make_TRUE                        (loc);
+"false"       return  athena::Parser::make_FALSE                       (loc);
+"-"           return  athena::Parser::make_MINUS                       (loc);
+"+"           return  athena::Parser::make_PLUS                        (loc);
+"*"           return  athena::Parser::make_STAR                        (loc);
+"/"           return  athena::Parser::make_SLASH                       (loc);
+"("           return  athena::Parser::make_LPAREN                      (loc);
+")"           return  athena::Parser::make_RPAREN                      (loc);
+"%"           return  athena::Parser::make_MODOLO                      (loc);
 "|"           return  athena::Parser::make_BITWISE_OR                  (loc);
 "^"           return  athena::Parser::make_BITWISE_XOR                 (loc);
 "&"           return  athena::Parser::make_BITWISE_AND                 (loc);
