@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.10)
+project(jitfusion_examples LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(jitfusion CONFIG REQUIRED)
+find_program(LLVM_CONFIG llvm-config)
+if(NOT LLVM_CONFIG)
+    message(FATAL_ERROR "Put the matching LLVM installation's llvm-config on PATH")
+endif()
+execute_process(COMMAND ${LLVM_CONFIG} --libdir
+    OUTPUT_VARIABLE LLVM_LIBRARY_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE LLVM_CONFIG_RESULT)
+if(NOT LLVM_CONFIG_RESULT EQUAL 0)
+    message(FATAL_ERROR "llvm-config --libdir failed")
+endif()
+link_directories("${LLVM_LIBRARY_DIR}")
+
+enable_testing()
+foreach(example exec_engine batch_exec_engine athena_expression athena_pipeline string_list arena_list save_load)
+    add_executable(${example}_example ${example}.cc)
+    if(example STREQUAL "exec_engine" OR example STREQUAL "batch_exec_engine"
+            OR example STREQUAL "arena_list" OR example STREQUAL "save_load")
+        target_link_libraries(${example}_example PRIVATE jitfusion::jitfusion)
+    else()
+        target_link_libraries(${example}_example PRIVATE jitfusion::athena)
+    endif()
+    add_test(NAME ${example} COMMAND ${example}_example)
+endforeach()
+set_tests_properties(exec_engine PROPERTIES PASS_REGULAR_EXPRESSION "200")
+set_tests_properties(batch_exec_engine PROPERTIES PASS_REGULAR_EXPRESSION "10 20 1.5")
+set_tests_properties(athena_expression PROPERTIES PASS_REGULAR_EXPRESSION "42")
+set_tests_properties(athena_pipeline PROPERTIES PASS_REGULAR_EXPRESSION "20 0")
+set_tests_properties(string_list PROPERTIES PASS_REGULAR_EXPRESSION "Ada! 2 3 4")
+set_tests_properties(arena_list PROPERTIES PASS_REGULAR_EXPRESSION "1 2 3 4")
+set_tests_properties(save_load PROPERTIES PASS_REGULAR_EXPRESSION "42")
