@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:56:43
+ * @Last Modified time: 2026-12-11 17:50:42
  */
 #include <algorithm>
 #include <array>
@@ -106,6 +106,27 @@ TYPED_TEST(ListMathSpecialValuesTest, ExpHandlesSpecialValues) {
   for (T input : inputs) {
     ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
   }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpHandlesExtremeFiniteInputs) {
+  using T = TypeParam;
+  const T max = std::numeric_limits<T>::max();
+  const std::array<T, 4> inputs{{max, -max, max / T{2}, -max / T{2}}};
+  for (T input : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpPreservesNormalLanesInExceptionalBatches) {
+  using T = TypeParam;
+  const std::array<T, 11> inputs{{T{0.25}, std::numeric_limits<T>::infinity(), T{-0.5},
+                                  -std::numeric_limits<T>::infinity(), T{1}, std::numeric_limits<T>::quiet_NaN(), T{-1},
+                                  std::numeric_limits<T>::max(), T{2}, -std::numeric_limits<T>::max(), -T{0}}};
+  std::vector<T> data(65);
+  for (size_t i = 0; i < data.size(); ++i) {
+    data[i] = inputs[i % inputs.size()];
+  }
+  ASSERT_NO_FATAL_FAILURE(this->CheckFunction("ListExp", data, static_cast<T (*)(T)>(std::exp)));
 }
 
 TYPED_TEST(ListMathSpecialValuesTest, LogsHandleSpecialValues) {
