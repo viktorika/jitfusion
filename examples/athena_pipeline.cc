@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-12-11 13:26:35
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 13:39:24
+ * @Last Modified time: 2026-12-11 13:46:18
  */
 #include <array>
 #include <cstdint>
@@ -10,13 +10,15 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "athena/athena.h"
+#include "athena.h"
 
 using namespace athena;
 
+namespace {
 int32_t LoadValue(void* data, int32_t index) { return static_cast<int32_t*>(data)[index]; }
 
 void StoreValue(void* output, int32_t index, int32_t value) { static_cast<int32_t*>(output)[index] = value; }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;

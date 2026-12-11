@@ -152,7 +152,7 @@ execute_process(COMMAND ${LLVM_CONFIG} --libdir
 link_directories("${LLVM_LIBRARY_DIR}")
 add_executable(my_app main.cc)
 target_link_libraries(my_app PRIVATE jitfusion::jitfusion jitfusion::athena)
-# Source: #include <jitfusion/exec_engine.h> or <athena/athena.h>
+# Source: #include "exec_engine.h" or "athena.h"
 ```
 
 Configure the downstream project with
@@ -160,7 +160,8 @@ Configure the downstream project with
 the public header paths, the C++17 requirement, and the LLVM header path used
 at build time. The matching LLVM installation must remain available; the
 package does not bundle LLVM. Source-tree consumers using `add_subdirectory`
-link `jitfusion` / `athena` and use `"exec_engine.h"` / `"athena.h"` instead.
+link `jitfusion` / `athena` and use the same `"exec_engine.h"` / `"athena.h"`
+includes.
 
 All complete examples can be built as a separate downstream project:
 
@@ -273,7 +274,7 @@ Typically, the initial node is a data loading node. After a series of operations
 Data can be read by combining an `EntryArgumentNode` with a custom `FunctionNode`. Writing back is typically done via an `OutputNode` paired with a store function registered through `RegisterStoreCFunc` (see the *Optimize* section below). You can refer to `test/entry_argument_node_test.cc` for more details. For example:
 
 ```c++
-#include <jitfusion/exec_engine.h>
+#include "exec_engine.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>

@@ -1,19 +1,20 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-11 13:26:48
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-11 13:26:48
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-11 13:47:00
  */
-#include <jitfusion/exec_engine.h>
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+#include "exec_engine.h"
 
 using namespace jitfusion;
 
+namespace {
 int32_t Twice(int32_t value) { return value * 2; }
 
 Status MakeRegistry(std::unique_ptr<FunctionRegistry>* registry) {
@@ -34,6 +35,7 @@ Status Save(std::string* bytes) {
   JF_RETURN_NOT_OK(producer.Compile(root, registry));
   return producer.SaveCompiled(bytes);
 }
+}  // namespace
 
 int main() {
   std::string bytes;

@@ -2,8 +2,6 @@ cc_library(
     name = "jitfusion",
     srcs = glob(["src/**/*.cc"] + ["src/**/*.h"]),
     hdrs = glob(["include/*.h"]),
-    include_prefix = "jitfusion",
-    strip_include_prefix = "include",
     includes = ["include", "src"],
     visibility = ["//visibility:public"],
     deps = [

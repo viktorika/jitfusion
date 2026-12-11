@@ -2,14 +2,14 @@
  * @Author: victorika
  * @Date: 2026-12-11 13:26:52
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 13:39:27
+ * @Last Modified time: 2026-12-11 13:47:19
  */
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
-#include "athena/athena.h"
+#include "athena.h"
 
 using namespace athena;
 
@@ -23,6 +23,7 @@ struct Output {
   std::vector<int32_t> values;
 };
 
+namespace {
 StringStruct LoadName(void* data) {
   auto& name = static_cast<Input*>(data)->name;
   return {name.data(), static_cast<uint64_t>(name.size())};
@@ -63,6 +64,7 @@ Status RegisterCallbacks(const std::unique_ptr<FunctionRegistry>& registry) {
       FunctionSignature("store_values", {ValueType::kPtr, ValueType::kI32List}, ValueType::kVoid),
       reinterpret_cast<void*>(StoreValues), 1);
 }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;

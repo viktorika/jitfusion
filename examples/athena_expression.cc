@@ -2,16 +2,18 @@
  * @Author: victorika
  * @Date: 2026-12-11 13:26:29
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 13:39:21
+ * @Last Modified time: 2026-12-11 13:45:46
  */
 #include <cstdint>
 #include <iostream>
 #include <memory>
-#include "athena/athena.h"
+#include "athena.h"
 
 using namespace athena;
 
+namespace {
 int32_t LoadValue(void* data, int32_t index) { return static_cast<int32_t*>(data)[index]; }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;

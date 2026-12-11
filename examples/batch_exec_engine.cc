@@ -2,9 +2,9 @@
  * @Author: victorika
  * @Date: 2026-12-11 13:26:40
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 13:27:01
+ * @Last Modified time: 2026-12-11 13:46:37
  */
-#include <jitfusion/batch_exec_engine.h>
+#include "batch_exec_engine.h"
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -14,6 +14,7 @@
 
 using namespace jitfusion;
 
+namespace {
 int32_t LoadValue(void* data, int32_t index) { return static_cast<int32_t*>(data)[index]; }
 
 std::unique_ptr<ExecNode> MakeLoad(int32_t index) {
@@ -22,6 +23,7 @@ std::unique_ptr<ExecNode> MakeLoad(int32_t index) {
   arguments.emplace_back(std::make_unique<ConstantValueNode>(index));
   return std::make_unique<FunctionNode>("load", std::move(arguments));
 }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;

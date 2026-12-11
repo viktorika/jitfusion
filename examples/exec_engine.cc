@@ -1,10 +1,10 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-11 13:26:43
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-11 13:26:43
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-11 13:46:50
  */
-#include <jitfusion/exec_engine.h>
+#include "exec_engine.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -13,7 +13,9 @@
 
 using namespace jitfusion;
 
+namespace {
 int32_t LoadValue(void* data, int32_t index) { return static_cast<int32_t*>(data)[index]; }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;

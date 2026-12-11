@@ -24,11 +24,11 @@ An execution engine utilizing DSL in combination with jitfusion.
 Athena ships two sibling classes, picked by the shape of your DSL code:
 
 * `AthenaExpression` — "one expression, one return value".
-  `#include "athena/athena.h"`, construct `AthenaExpression athena;`,
+  `#include "athena.h"`, construct `AthenaExpression athena;`,
   call `athena.Compile(code, registry)` with a single `std::string`.
 * `AthenaPipeline` — "multiple pipeline statements, writing through custom
   store functions".
-  `#include "athena/athena.h"`, construct `AthenaPipeline athena;`,
+  `#include "athena.h"`, construct `AthenaPipeline athena;`,
   call `athena.Compile(codes, registry)` with a `std::vector<std::string>`.
 
 Both classes live in `namespace athena`, are declared in the same header
@@ -38,8 +38,9 @@ Both classes live in `namespace athena`, are declared in the same header
 
 Build and install JitFusion as described in the
 [main README](../README.md#install), with matching LLVM 19.1.7 available.
-The programs below use installed headers. When embedding the source tree
-with `add_subdirectory`, include `"athena.h"` and link the `athena` target.
+The programs below include `"athena.h"`, supported by both the installed
+CMake targets and the source-tree targets. When embedding the source tree
+with `add_subdirectory`, link the `athena` target.
 
 ### Expression Quick Start
 
@@ -47,7 +48,7 @@ with `add_subdirectory`, include `"athena.h"` and link the `athena` target.
 complete program that loads one input value and returns twice that value:
 
 ```c++
-#include "athena/athena.h"
+#include "athena.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -102,7 +103,7 @@ use a variable named `x`; their scopes are independent. They write separate
 output elements and do not depend on execution order.
 
 ```c++
-#include "athena/athena.h"
+#include "athena.h"
 #include <array>
 #include <cstdint>
 #include <iostream>

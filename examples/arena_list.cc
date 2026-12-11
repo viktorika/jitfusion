@@ -1,17 +1,18 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-11 13:26:21
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-11 13:26:21
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-11 13:45:59
  */
-#include <jitfusion/exec_engine.h>
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <vector>
+#include "exec_engine.h"
 
 using namespace jitfusion;
 
+namespace {
 U32ListStruct CreateU32List(void* context) {
   auto* exec_context = static_cast<ExecContext*>(context);
   auto* data = reinterpret_cast<uint32_t*>(exec_context->arena.Allocate(sizeof(uint32_t) * 4));
@@ -24,6 +25,7 @@ U32ListStruct CreateU32List(void* context) {
   }
   return {data, 4};
 }
+}  // namespace
 
 int main() {
   std::unique_ptr<FunctionRegistry> registry;
