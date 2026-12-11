@@ -270,6 +270,9 @@ Status Validator::Visit(FunctionNode& function_node) {
 Status Validator::Visit(NoOPNode& no_op_node) {
   const auto& var_infos = no_op_node.GetVarInfos();
   const auto& args = no_op_node.GetArgs();
+  if (var_infos.size() != args.size()) {
+    return MakeParseError(no_op_node, "NoOPNode variable metadata count must match child count");
+  }
   const bool isolated = no_op_node.IsIsolated();
   const bool returns_last = no_op_node.GetResultMode() == NoOPNode::ResultMode::kLastValue;
   if (returns_last && isolated) {

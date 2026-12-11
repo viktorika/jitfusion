@@ -125,7 +125,7 @@ std::unique_ptr<ExecNode> FunctionNode::CloneImpl() {
 std::string NoOPNode::ToStringImpl(const std::string& prefix) {
   std::string result = prefix + (result_mode_ == ResultMode::kLastValue ? "|--no_op(last_value)\n" : "|--no_op\n");
   for (size_t i = 0; i < args_.size(); ++i) {
-    if (!var_infos_[i].name.empty()) {
+    if (i < var_infos_.size() && !var_infos_[i].name.empty()) {
       result += prefix;
       result += "|   |--[";
       if (var_infos_[i].is_const) {

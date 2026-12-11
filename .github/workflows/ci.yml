@@ -138,10 +138,21 @@ jobs:
         run: ctest --test-dir examples-out --output-on-failure
 
   sanitizer:
+    name: Sanitizer (${{ matrix.sanitizer }}, ${{ matrix.build_type }})
     runs-on: ubuntu-22.04
+    env:
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      LLVM_SYMBOLIZER_PATH: /usr/lib/llvm-19/bin/llvm-symbolizer
     strategy:
+      fail-fast: false
       matrix:
-        sanitizer: [address, undefined]
+        include:
+          - sanitizer: address
+            build_type: Debug
+          - sanitizer: undefined
+            build_type: Debug
+          - sanitizer: undefined
+            build_type: Release
 
     steps:
       - name: Checkout
@@ -208,9 +219,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          key: ccache-sanitizer-${{ matrix.sanitizer }}-${{ matrix.build_type }}-${{ github.sha }}
           restore-keys: |
-            ccache-sanitizer-${{ matrix.sanitizer }}-
+            ccache-sanitizer-${{ matrix.sanitizer }}-${{ matrix.build_type }}-
 
       - name: Setup ccache
         run: |
@@ -225,7 +236,7 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DSANITIZER=${{ matrix.sanitizer }} \
             -DHAS_XSIMD=ON
 

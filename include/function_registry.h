@@ -93,6 +93,7 @@ class FunctionRegistry {
   // Register function to registry.
   // If allow_override is false (default), registering a function whose signature is already
   // present returns Status::InvalidArgument; set it to true to intentionally overwrite.
+  // An override replaces the callback, attributes, and return type.
   Status RegisterFunc(const FunctionSignature &func_sign, FunctionStructure func_struct, bool allow_override = false);
 
   // Register LLVMIntrinicFunc
@@ -109,12 +110,14 @@ class FunctionRegistry {
   // the entry function's exec_ctx as the final actual argument when
   // emitting the call site. The C function itself must still accept the
   // trailing void* in its physical signature.
+  // A duplicate-signature error leaves both registrations unchanged.
   Status RegisterReadOnlyCFuncWithExecCtx(const FunctionSignature &func_sign, void *c_func_ptr,
                                           bool allow_override = false);
 
   // Register a store C function. output_arg_position is the 1-based position
   // of the parameter receiving the OutputNode pointer in func_sign.
-  // It must be in [1, func_sign.GetParamTypes().size()]; 0 is invalid.
+  // It must be in [1, func_sign.GetParamTypes().size()] and identify a kPtr parameter.
+  // Invalid positions or parameter types return Status::InvalidArgument.
   Status RegisterStoreCFunc(const FunctionSignature &func_sign, void *c_func_ptr, uint32_t output_arg_position,
                             bool allow_override = false);
 
@@ -151,6 +154,9 @@ class FunctionRegistry {
   friend FunctionRegistryFactory;
 
   Status Init();
+  Status CheckRegistrationConflict(const FunctionSignature &func_sign, bool allow_override) const;
+  Status RegisterCFuncWithExecCtx(const FunctionSignature &func_sign, FunctionStructure func_struct,
+                                  bool allow_override);
   Status MappingToJIT(llvm::orc::LLJIT *jit, const std::function<bool(llvm::StringRef)> &is_required);
 };
 

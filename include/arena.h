@@ -2,13 +2,12 @@
  * @Author: victorika
  * @Date: 2025-01-20 14:29:26
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 14:56:47
+ * @Last Modified time: 2026-12-11 14:55:29
  */
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
-#include <new>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -43,6 +42,10 @@ class Arena {
   static constexpr size_t kDefaultAlignment = 8;
 
   explicit Arena(size_t min_chunk_size = 4096) : min_chunk_size_(min_chunk_size) {};
+  Arena(const Arena&) = delete;
+  Arena& operator=(const Arena&) = delete;
+  Arena(Arena&&) = delete;
+  Arena& operator=(Arena&&) = delete;
   ~Arena() {
     RunFinalizers();
     ReleaseChunks(false);
