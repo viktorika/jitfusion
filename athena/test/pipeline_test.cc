@@ -43,8 +43,29 @@ void StoreGroupSums(void* output, athena::I64ListStruct value) {
 }
 
 void StoreGroupCount(void* output, uint64_t value) { static_cast<GroupOutput*>(output)->count = value; }
+void StoreVoidBinding(void* output, int32_t value) { *static_cast<int32_t*>(output) = value; }
 
 }  // namespace
+
+TEST(ComplexTest, PipelineRejectsVoidBindingBeforeBranchCodegen) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry
+                  ->RegisterStoreCFunc({"store_void", {ValueType::kPtr, ValueType::kI32}, ValueType::kVoid},
+                                       reinterpret_cast<void*>(StoreVoidBinding), 1)
+                  .ok());
+  AthenaPipeline pipeline;
+  auto status = pipeline.Compile({"x = store_void(output, 1); when true { x = store_void(output, 2); }"}, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("Parse Error"), std::string::npos);
+  EXPECT_NE(status.ToString().find("cannot bind void result to variable 'x'"), std::string::npos);
+
+  status = pipeline.Compile({"store_void(output, 1); when true { store_void(output, 2); }"}, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  int32_t output = 0;
+  ASSERT_TRUE(pipeline.Execute(nullptr, &output).ok());
+  EXPECT_EQ(output, 2);
+}
 
 TEST(ComplexTest, PipelineUses64BitGroupIDs) {
   std::unique_ptr<FunctionRegistry> registry;

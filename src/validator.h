@@ -42,9 +42,11 @@ class Validator : public Visitor {
 
  private:
   SetVarResult TrySetVar(const std::string& name, ValueType type, bool is_const);
+  Status ValidateWithoutNoOP(ExecNode* node);
 
   const std::unique_ptr<FunctionRegistry>& func_registry_;
   ScopeStack<VarEntry> type_scope_stack_;
+  bool no_op_forbidden_{false};
 };
 
 }  // namespace jitfusion

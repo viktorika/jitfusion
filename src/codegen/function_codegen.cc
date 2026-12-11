@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-22 14:25:33
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:17:09
+ * @Last Modified time: 2026-12-11 17:06:53
  */
 #include <vector>
 #include "codegen.h"
@@ -46,6 +46,13 @@ Status CodeGen::Visit(FunctionNode& function_node) {
         std::vector<ValueType> ctx_param_types = sign.GetParamTypes();
         ctx_param_types.emplace_back(ValueType::kPtr);
         FunctionSignature ctx_sign(sign.GetName(), std::move(ctx_param_types), sign.GetRetType());
+        FunctionStructure ctx_func;
+        JF_RETURN_NOT_OK(ctx_.function_registry->GetFuncBySign(ctx_sign, &ctx_func));
+        if (ctx_sign.GetRetType() != sign.GetRetType() || ctx_func.func_type != FunctionType::kCFunc ||
+            ctx_func.needs_exec_ctx || ctx_func.c_func_ptr != func_struct.c_func_ptr) {
+          return Status::RuntimeError("inconsistent execution-context alias for function ", sign.ToString(),
+                                      "; register or override both signatures through WithExecCtx");
+        }
         call_symbol_name = ctx_sign.ToString();
       } else {
         call_symbol_name = sign.ToString();
