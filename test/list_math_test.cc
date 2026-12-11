@@ -5,11 +5,14 @@
  * @Last Modified time: 2026-05-11 16:56:43
  */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
+
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -18,6 +21,119 @@
 #include "type.h"
 
 using namespace jitfusion;
+
+namespace {
+
+template <typename T>
+void ExpectListMathElement(T actual, T expected) {
+  if (std::isnan(expected)) {
+    EXPECT_TRUE(std::isnan(actual));
+    return;
+  }
+  if (expected == T{0} || std::isinf(expected)) {
+    EXPECT_EQ(actual, expected);
+    EXPECT_EQ(std::signbit(actual), std::signbit(expected));
+    return;
+  }
+  EXPECT_NEAR(actual / expected, T{1}, T{16} * std::numeric_limits<T>::epsilon());
+}
+
+template <typename T>
+struct ListLogFunction {
+  const char* name;
+  T (*scalar)(T);
+};
+
+template <typename T>
+std::array<ListLogFunction<T>, 3> ListLogFunctions() {
+  return {{{"ListLog", static_cast<T (*)(T)>(std::log)},
+           {"ListLog2", static_cast<T (*)(T)>(std::log2)},
+           {"ListLog10", static_cast<T (*)(T)>(std::log10)}}};
+}
+
+template <typename T>
+class ListMathSpecialValuesTest : public ::testing::Test {
+ protected:
+  void SetUp() override { ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry_).ok()); }
+
+  void CheckFunction(const char* name, const std::vector<T>& data, T (*scalar)(T)) {
+    SCOPED_TRACE(name);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(data));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(name, std::move(args));
+    ExecEngine engine;
+    auto status = engine.Compile(node, registry_);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = engine.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<std::vector<T>>(result));
+    const auto& values = std::get<std::vector<T>>(result);
+    ASSERT_EQ(values.size(), data.size());
+    for (size_t i = 0; i < values.size(); ++i) {
+      SCOPED_TRACE(i);
+      ExpectListMathElement(values[i], scalar(data[i]));
+    }
+  }
+
+  void CheckRepeatedInput(const char* name, T input, T (*scalar)(T)) {
+    SCOPED_TRACE(input);
+    // Common SIMD widths divide 64, so the final element takes the scalar tail.
+    CheckFunction(name, std::vector<T>(65, input), scalar);
+  }
+
+  std::unique_ptr<FunctionRegistry> registry_;
+};
+
+using ListMathFloatTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(ListMathSpecialValuesTest, ListMathFloatTypes);
+
+TYPED_TEST(ListMathSpecialValuesTest, NormalInputsMatchScalar) {
+  using T = TypeParam;
+  const std::array<T, 5> inputs{{T{0.25}, T{0.5}, T{1}, T{2}, T{4}}};
+  for (T input : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
+    for (const auto& function : ListLogFunctions<T>()) {
+      ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput(function.name, input, function.scalar));
+    }
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpHandlesSpecialValues) {
+  using T = TypeParam;
+  const std::array<T, 7> inputs{{T{0}, -T{0}, T{10000}, T{-10000}, std::numeric_limits<T>::infinity(),
+                                 -std::numeric_limits<T>::infinity(), std::numeric_limits<T>::quiet_NaN()}};
+  for (T input : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, LogsHandleSpecialValues) {
+  using T = TypeParam;
+  const std::array<T, 6> inputs{{T{0}, -T{0}, T{-1}, std::numeric_limits<T>::infinity(),
+                                 -std::numeric_limits<T>::infinity(), std::numeric_limits<T>::quiet_NaN()}};
+  for (const auto& function : ListLogFunctions<T>()) {
+    for (T input : inputs) {
+      ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput(function.name, input, function.scalar));
+    }
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, MixedBatchesPreserveSpecialValues) {
+  using T = TypeParam;
+  const std::array<T, 6> inputs{{T{0}, T{1}, T{-1}, std::numeric_limits<T>::infinity(),
+                                 -std::numeric_limits<T>::infinity(), std::numeric_limits<T>::quiet_NaN()}};
+  std::vector<T> data(65);
+  for (size_t i = 0; i < data.size(); ++i) {
+    data[i] = inputs[i % inputs.size()];
+  }
+  ASSERT_NO_FATAL_FAILURE(this->CheckFunction("ListExp", data, static_cast<T (*)(T)>(std::exp)));
+  for (const auto& function : ListLogFunctions<T>()) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckFunction(function.name, data, function.scalar));
+  }
+}
+
+}  // namespace
 
 TEST(FunctionTest, ListExpTest1) {
   std::vector<int8_t> data = {1, 2, 3, 4, 5, 6, 7, 8, 9};

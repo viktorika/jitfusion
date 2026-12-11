@@ -7,6 +7,7 @@
 #include "validator.h"
 #include <exec_node.h>
 #include "diagnostic.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "status.h"
 #include "type.h"
 
@@ -32,6 +33,13 @@ std::string TypeMismatchMessage(const std::string& name, ValueType old_type, Val
 }  // namespace
 
 Status Validator::Validate(ExecNode* node) { return node->Accept(this); }
+
+Status Validator::ValidateWithoutNoOP(ExecNode* node) {
+  const bool was_forbidden = no_op_forbidden_;
+  no_op_forbidden_ = true;
+  auto restore = llvm::make_scope_exit([this, was_forbidden] { no_op_forbidden_ = was_forbidden; });
+  return node->Accept(this);
+}
 
 SetVarResult Validator::TrySetVar(const std::string& name, ValueType type, bool is_const) {
   auto entry = type_scope_stack_.Lookup(name);
@@ -157,9 +165,14 @@ struct DivZeroVisit {
 Status Validator::Visit(BinaryOPNode& binary_op_node) {
   auto* left = binary_op_node.GetLeft();
   auto* right = binary_op_node.GetRight();
-  JF_RETURN_NOT_OK(left->Accept(this));
-  JF_RETURN_NOT_OK(right->Accept(this));
   auto op = binary_op_node.GetOp();
+  if (TypeHelper::IsLogicalBinaryOPType(op)) {
+    JF_RETURN_NOT_OK(ValidateWithoutNoOP(left));
+    JF_RETURN_NOT_OK(ValidateWithoutNoOP(right));
+  } else {
+    JF_RETURN_NOT_OK(left->Accept(this));
+    JF_RETURN_NOT_OK(right->Accept(this));
+  }
   auto lhs_type = left->GetReturnType();
   auto rhs_type = right->GetReturnType();
 
@@ -268,6 +281,11 @@ Status Validator::Visit(FunctionNode& function_node) {
 }
 
 Status Validator::Visit(NoOPNode& no_op_node) {
+  if (no_op_forbidden_) {
+    return MakeParseError(no_op_node,
+                          "if/switch arguments and logical operands cannot contain NoOPNode; bind values outside the "
+                          "expression or use IfBlockNode/when for conditional assignments");
+  }
   const auto& var_infos = no_op_node.GetVarInfos();
   const auto& args = no_op_node.GetArgs();
   if (var_infos.size() != args.size()) {
@@ -294,6 +312,9 @@ Status Validator::Visit(NoOPNode& no_op_node) {
     }
     JF_RETURN_NOT_OK(args[i]->Accept(this));
     if (!var_infos[i].name.empty()) {
+      if (args[i]->GetReturnType() == ValueType::kVoid) {
+        return MakeParseError(*args[i], "cannot bind void result to variable '" + var_infos[i].name + "'");
+      }
       auto result = TrySetVar(var_infos[i].name, args[i]->GetReturnType(), var_infos[i].is_const);
       if (result == SetVarResult::kConstReassign) {
         return MakeParseError(*args[i], "cannot reassign const variable '" + var_infos[i].name + "'");
@@ -326,7 +347,7 @@ Status Validator::Visit(IfNode& if_node) {
   std::vector<ValueType> arg_types;
   arg_types.reserve(if_node.GetArgs().size());
   for (const auto& arg : if_node.GetArgs()) {
-    JF_RETURN_NOT_OK(arg->Accept(this));
+    JF_RETURN_NOT_OK(ValidateWithoutNoOP(arg.get()));
     if (ValueType::kVoid == arg->GetReturnType()) {
       return MakeParseError(*arg, "if argument cannot be void");
     }
@@ -358,7 +379,7 @@ Status Validator::Visit(SwitchNode& switch_node) {
                               std::to_string(size));
   }
   for (const auto& arg : args) {
-    JF_RETURN_NOT_OK(arg->Accept(this));
+    JF_RETURN_NOT_OK(ValidateWithoutNoOP(arg.get()));
     if (ValueType::kVoid == arg->GetReturnType()) {
       return MakeParseError(*arg, "switch argument cannot be void");
     }

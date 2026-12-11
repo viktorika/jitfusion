@@ -263,6 +263,14 @@ The AST API exposes the following node types:
 
     OutputNode: Used for optimizing complex scenarios. Data is not returned via a return value but is instead written using a custom store function.
 
+`IfNode`/`SwitchNode` select expression results; they do not support variable
+definitions or assignments. `Compile` rejects `NoOPNode` anywhere in their
+argument subtrees, including conditions and the default branch. The same rule
+applies to both operand subtrees of short-circuit `and`/`or`, even when nested
+inside another expression. Bind values outside these expressions and use
+`RefNode` to reference them. Use `IfBlockNode`/Athena `when` for branch-local
+variables and conditional assignments to outer variables.
+
 
 
 In jitfusion, there are the following data types: u8, u16, u32, u64, i8, i16, i32, i64, f32, f64, string, u8list, u16list, u32list, u64list, i8list, i16list, i32list, i64list, f32list, f64list, stringlist. The type u8 corresponds to uint8_t in C, f32 corresponds to float, f64 corresponds to double, and so on. The C structures corresponding to all types can be found in the include/type.h file.
@@ -706,6 +714,11 @@ bodies of registered C functions or list kernels. Those bodies follow their
 own build flags and scalar/SIMD implementations. Performance depends on the
 expression and target; there is no guaranteed speedup or list-kernel speedup
 from changing this option.
+
+`ListExp`, `ListLog`, `ListLog2`, and `ListLog10` do not add compatibility
+handling for subnormal inputs or results. Their behavior follows the underlying
+math implementation; SIMD batches and the scalar tail may produce different
+results for these values, even in `kStrict` mode.
 
 `kStrict` is not a guarantee of bit-for-bit online/offline or cross-platform
 agreement. Matching results also requires matching input types, evaluation
