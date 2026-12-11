@@ -2,11 +2,10 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:39:08
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:45:12
+ * @Last Modified time: 2026-12-11 11:15:48
  */
 #include <athena.h>
 #include "gtest/gtest.h"
-#include "test_helper.h"
 
 using athena::AthenaExpression;
 using athena::FunctionRegistry;
@@ -106,6 +105,39 @@ TEST(CommentTest, StringLiteralIsNotComment) {
   EXPECT_EQ(std::get<std::string>(ret), "a // not comment /* still */ b");
 }
 
+TEST(CommentTest, StringLiteralsPreserveUnterminatedBlockCommentMarkers) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  struct CodeExpectationCase {
+    const char* code;
+    const char* expected;
+  };
+  std::array<CodeExpectationCase, 10> cases = {
+      CodeExpectationCase{R"dsl(r = "/*";)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = "a /* b";)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = '/*';)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = 'a /* b';)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = "a \" /* b";)dsl", "a \" /* b"},
+      CodeExpectationCase{R"dsl(r = R"(/*)";)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = R"tag(a /* b)tag";)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = R"(a
+/* b)";)dsl",
+                          "a\n/* b"},
+      CodeExpectationCase{R"dsl(r = "/*"; // /*)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = "/*"; /* closed */)dsl", "/*"},
+  };
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.code);
+    const auto status = athena.Compile(test.code, reg);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType ret;
+    ASSERT_TRUE(athena.Execute(nullptr, &ret).ok());
+    const auto* value = std::get_if<std::string>(&ret);
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(*value, test.expected);
+  }
+}
+
 TEST(CommentTest, MixedCommentsBetweenStatements) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
@@ -138,4 +170,51 @@ TEST(CommentTest, OnlyCommentFails) {
     /* nothing else */
   )";
   EXPECT_FALSE(athena.Compile(code, reg).ok());
+}
+
+TEST(CommentTest, UnterminatedBlockCommentReportsOpeningLocation) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  struct CodeLocationCase {
+    const char* code;
+    const char* location;
+  };
+  std::array<CodeLocationCase, 7> cases = {
+      CodeLocationCase{"/*", "line 1, column 1"},
+      CodeLocationCase{"r = 42; /*", "line 1, column 9"},
+      CodeLocationCase{"r = 1 /* unfinished", "line 1, column 7"},
+      CodeLocationCase{"r = 42; /***", "line 1, column 9"},
+      CodeLocationCase{"r = 42;\n  /* unfinished\ncomment", "line 2, column 3"},
+      CodeLocationCase{"r = 42; /* ok */ /* unfinished", "line 1, column 18"},
+      CodeLocationCase{"/* closed\ncomment */\nr = 42; /*", "line 3, column 9"},
+  };
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.code);
+    auto status = athena::Status::OK();
+    ASSERT_NO_THROW(status = athena.Compile(test.code, reg));
+    ASSERT_FALSE(status.ok());
+    const std::string message = status.ToString();
+    EXPECT_EQ(message.find("Parse Error:"), 0U) << message;
+    EXPECT_NE(message.find("unterminated block comment"), std::string::npos) << message;
+    EXPECT_NE(message.find(test.location), std::string::npos) << message;
+    EXPECT_NE(message.find("^^"), std::string::npos) << message;
+  }
+
+  ASSERT_TRUE(athena.Compile("r = 42; /* closed */", reg).ok());
+  RetType ret;
+  ASSERT_TRUE(athena.Execute(nullptr, &ret).ok());
+  EXPECT_EQ(std::get<int32_t>(ret), 42);
+}
+
+TEST(CommentTest, PipelineRejectsUnterminatedBlockComment) {
+  athena::AthenaPipeline pipeline;
+  auto reg = MakeRegistry();
+  auto status = athena::Status::OK();
+  ASSERT_NO_THROW(status = pipeline.Compile({"r = 42;\n/* unfinished"}, reg));
+  ASSERT_FALSE(status.ok());
+  const std::string message = status.ToString();
+  EXPECT_EQ(message.find("Parse Error:"), 0U) << message;
+  EXPECT_NE(message.find("unterminated block comment"), std::string::npos) << message;
+  EXPECT_NE(message.find("line 2, column 1"), std::string::npos) << message;
+  EXPECT_NE(message.find("^^"), std::string::npos) << message;
 }
