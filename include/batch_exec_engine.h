@@ -36,8 +36,9 @@ class JitCore;  // private, defined in src/jit_core.h
 //                        lets ORC share .rodata constants across entries.
 //
 // Thread-safety (mirrors ExecEngine):
-//   - Compile() is NOT thread-safe.
-//   - After a successful Compile(), the ExecuteAt / ExecuteAll overloads
+//   - Compile() and LoadCompiled() are NOT thread-safe and must not run
+//     concurrently with any other method on the same engine.
+//   - After a successful Compile() or LoadCompiled(), ExecuteAt / ExecuteAll
 //     are safe to invoke concurrently across threads as long as each
 //     thread uses its own ExecContext.
 //   - A single ExecContext must never be shared across threads.
@@ -93,6 +94,8 @@ class BatchExecEngine {
   // --- Introspection -------------------------------------------------------
   [[nodiscard]] size_t GetFunctionCount() const { return entry_func_ptrs_.size(); }
   [[nodiscard]] ValueType GetReturnType(size_t index) const { return ret_types_[index]; }
+  // Borrowed view owned by this engine. Copy to std::string to retain it
+  // across Compile(), successful LoadCompiled(), or engine destruction.
   [[nodiscard]] std::string_view GetIRCode() const;
 
   // --- Persistence ---------------------------------------------------------
@@ -112,15 +115,20 @@ class BatchExecEngine {
   //     safe (see that struct for the hazards).
   //   * FunctionRegistry must re-register every C function the saved
   //     expression depends on under the same FunctionSignature.
-  //   * GetIRCode() is empty after LoadCompiled — IR is never rebuilt.
+  //   * GetIRCode() is empty after a successful LoadCompiled; IR is never
+  //     rebuilt. A failed load preserves the existing IR.
   //
   // SaveCompiled requires ExecEngineOption::enable_save_compiled=true at
   // the time of the original Compile(); otherwise no object bytes are
   // captured and SaveCompiled returns an error. Blobs saved here can
   // ONLY be loaded by BatchExecEngine::LoadCompiled — loading a batch
   // blob into ExecEngine (or vice versa) fails cleanly with a mode
-  // mismatch message.
+  // mismatch message. On success, SaveCompiled replaces *out with one
+  // artifact; on a non-OK status, *out is unchanged.
   Status SaveCompiled(std::string* out) const;
+  // Success replaces the current compilation. Failure leaves the engine
+  // unchanged, including entries, return types, IR, options, and captured
+  // bytes. A never-compiled engine still has no entries after a failure.
   Status LoadCompiled(std::string_view bytes, const std::unique_ptr<FunctionRegistry>& func_registry,
                       const LoadCompiledOptions& opts = {});
 

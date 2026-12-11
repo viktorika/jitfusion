@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 16:13:43
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 15:57:24
+ * @Last Modified time: 2026-12-11 14:25:06
  */
 /*
  * End-to-end tests for ExecEngine::SaveCompiled / LoadCompiled.
@@ -99,6 +99,104 @@ ExecEngineOption SaveCapableOption() {
   return opt;
 }
 
+void CheckSingleLoadFailurePreservesState(bool previously_loaded) {
+  auto registry = MakeRegistry();
+  auto option = SaveCapableOption();
+  option.dump_ir = true;
+  std::unique_ptr<ExecNode> original = std::make_unique<ConstantValueNode>(std::string("original"));
+  ExecEngine engine(option);
+  ASSERT_TRUE(engine.Compile(original, registry).ok());
+  std::string original_blob;
+  ASSERT_TRUE(engine.SaveCompiled(&original_blob).ok());
+  if (previously_loaded) {
+    ASSERT_TRUE(engine.LoadCompiled(original_blob, registry).ok());
+  }
+  const std::string original_ir(engine.GetIRCode());
+
+  auto replacement_registry = MakeRegistryWithExecCtxValue();
+  auto replacement = MakeExecCtxValueCall(false);
+  auto replacement_option = SaveCapableOption();
+  replacement_option.fp_math_mode = FPMathMode::kFast;
+  ExecEngine source(replacement_option);
+  ASSERT_TRUE(source.Compile(replacement, replacement_registry).ok());
+  std::string replacement_blob;
+  ASSERT_TRUE(source.SaveCompiled(&replacement_blob).ok());
+
+  for (const auto& bytes : {std::string("invalid artifact"), replacement_blob}) {
+    auto status = engine.LoadCompiled(bytes, registry);
+    ASSERT_FALSE(status.ok());
+    EXPECT_EQ(engine.GetIRCode(), original_ir);
+    RetType result;
+    ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+    ASSERT_TRUE(std::holds_alternative<std::string>(result));
+    EXPECT_EQ(std::get<std::string>(result), "original");
+    std::string saved = "unchanged";
+    status = engine.SaveCompiled(&saved);
+    EXPECT_EQ(status.ok(), !previously_loaded);
+    EXPECT_EQ(saved, previously_loaded ? "unchanged" : original_blob);
+  }
+
+  ASSERT_TRUE(engine.LoadCompiled(replacement_blob, replacement_registry).ok());
+  EXPECT_TRUE(engine.GetIRCode().empty());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+void CheckBatchLoadFailurePreservesState(bool previously_loaded) {
+  auto registry = MakeRegistry();
+  auto option = SaveCapableOption();
+  option.dump_ir = true;
+  std::vector<std::unique_ptr<ExecNode>> originals;
+  originals.emplace_back(std::make_unique<ConstantValueNode>(std::string("original")));
+  originals.emplace_back(std::make_unique<ConstantValueNode>(2.5));
+  BatchExecEngine engine(option);
+  ASSERT_TRUE(engine.Compile(originals, registry).ok());
+  std::string original_blob;
+  ASSERT_TRUE(engine.SaveCompiled(&original_blob).ok());
+  if (previously_loaded) {
+    ASSERT_TRUE(engine.LoadCompiled(original_blob, registry).ok());
+  }
+  const std::string original_ir(engine.GetIRCode());
+
+  auto replacement_registry = MakeRegistryWithExecCtxValue();
+  std::vector<std::unique_ptr<ExecNode>> replacements;
+  replacements.emplace_back(MakeExecCtxValueCall(false));
+  auto replacement_option = SaveCapableOption();
+  replacement_option.fp_math_mode = FPMathMode::kFast;
+  BatchExecEngine source(replacement_option);
+  ASSERT_TRUE(source.Compile(replacements, replacement_registry).ok());
+  std::string replacement_blob;
+  ASSERT_TRUE(source.SaveCompiled(&replacement_blob).ok());
+
+  for (const auto& bytes : {std::string("invalid artifact"), replacement_blob}) {
+    auto status = engine.LoadCompiled(bytes, registry);
+    ASSERT_FALSE(status.ok());
+    ASSERT_EQ(engine.GetFunctionCount(), 2U);
+    EXPECT_EQ(engine.GetReturnType(0), ValueType::kString);
+    EXPECT_EQ(engine.GetReturnType(1), ValueType::kF64);
+    EXPECT_EQ(engine.GetIRCode(), original_ir);
+    std::vector<RetType> results;
+    ASSERT_TRUE(engine.ExecuteAll(nullptr, &results).ok());
+    ASSERT_EQ(results.size(), 2U);
+    ASSERT_TRUE(std::holds_alternative<std::string>(results[0]));
+    EXPECT_EQ(std::get<std::string>(results[0]), "original");
+    EXPECT_DOUBLE_EQ(std::get<double>(results[1]), 2.5);
+    std::string saved = "unchanged";
+    status = engine.SaveCompiled(&saved);
+    EXPECT_EQ(status.ok(), !previously_loaded);
+    EXPECT_EQ(saved, previously_loaded ? "unchanged" : original_blob);
+  }
+
+  ASSERT_TRUE(engine.LoadCompiled(replacement_blob, replacement_registry).ok());
+  ASSERT_EQ(engine.GetFunctionCount(), 1U);
+  EXPECT_EQ(engine.GetReturnType(0), ValueType::kI32);
+  EXPECT_TRUE(engine.GetIRCode().empty());
+  RetType result;
+  ASSERT_TRUE(engine.ExecuteAt(0, nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -126,6 +224,67 @@ TEST(SaveLoadTest, ScalarConstantRoundTrip) {
   RetType r;
   ASSERT_TRUE(dst.Execute(nullptr, &r).ok());
   EXPECT_EQ(std::get<int32_t>(r), 42);
+}
+
+TEST(SaveLoadTest, SaveReplacesOutputOnRepeatedCalls) {
+  auto registry = MakeRegistry();
+  std::unique_ptr<ExecNode> node = std::make_unique<ConstantValueNode>(int32_t{42});
+  ExecEngine engine(SaveCapableOption());
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  std::string bytes = "previous contents";
+  ASSERT_TRUE(engine.SaveCompiled(&bytes).ok());
+  const std::string first = bytes;
+  ASSERT_TRUE(engine.SaveCompiled(&bytes).ok());
+  EXPECT_EQ(bytes, first);
+  ExecEngine loaded;
+  ASSERT_TRUE(loaded.LoadCompiled(bytes, registry).ok());
+  RetType result;
+  ASSERT_TRUE(loaded.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+TEST(SaveLoadTest, BatchSaveReplacesOutputOnRepeatedCalls) {
+  auto registry = MakeRegistry();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(std::make_unique<ConstantValueNode>(int32_t{42}));
+  nodes.emplace_back(std::make_unique<ConstantValueNode>(2.5));
+  BatchExecEngine engine(SaveCapableOption());
+  ASSERT_TRUE(engine.Compile(nodes, registry).ok());
+  std::string bytes = "previous contents";
+  ASSERT_TRUE(engine.SaveCompiled(&bytes).ok());
+  const std::string first = bytes;
+  ASSERT_TRUE(engine.SaveCompiled(&bytes).ok());
+  EXPECT_EQ(bytes, first);
+  BatchExecEngine loaded;
+  ASSERT_TRUE(loaded.LoadCompiled(bytes, registry).ok());
+  std::vector<RetType> results;
+  ASSERT_TRUE(loaded.ExecuteAll(nullptr, &results).ok());
+  ASSERT_EQ(results.size(), 2U);
+  EXPECT_EQ(std::get<int32_t>(results[0]), 42);
+  EXPECT_DOUBLE_EQ(std::get<double>(results[1]), 2.5);
+}
+
+TEST(SaveLoadTest, FailedLoadPreservesCompilation) { CheckSingleLoadFailurePreservesState(false); }
+
+TEST(SaveLoadTest, FailedLoadPreservesLoadedCode) { CheckSingleLoadFailurePreservesState(true); }
+
+TEST(SaveLoadTest, BatchFailedLoadPreservesCompilation) { CheckBatchLoadFailurePreservesState(false); }
+
+TEST(SaveLoadTest, BatchFailedLoadPreservesLoadedCode) { CheckBatchLoadFailurePreservesState(true); }
+
+TEST(SaveLoadTest, BatchFailedLoadKeepsFreshEngineEmpty) {
+  auto registry = MakeRegistryWithExecCtxValue();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeExecCtxValueCall(false));
+  BatchExecEngine source(SaveCapableOption());
+  ASSERT_TRUE(source.Compile(nodes, registry).ok());
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  auto missing_registry = MakeRegistry();
+  BatchExecEngine engine;
+  ASSERT_FALSE(engine.LoadCompiled(blob, missing_registry).ok());
+  EXPECT_EQ(engine.GetFunctionCount(), 0U);
+  EXPECT_TRUE(engine.GetIRCode().empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -268,7 +427,7 @@ TEST(SaveLoadTest, GroupIndex64BitIDsRoundTrip) {
     ExecEngine loaded;
     status = loaded.LoadCompiled(blob, reg);
     ASSERT_TRUE(status.ok()) << status.ToString();
-    for (ExecEngine *current : {&source, &loaded}) {
+    for (ExecEngine* current : {&source, &loaded}) {
       RetType result;
       status = current->Execute(nullptr, &result);
       ASSERT_TRUE(status.ok()) << status.ToString();
@@ -316,8 +475,7 @@ TEST(SaveLoadTest, LookupIndexInternalHelpersRoundTrip) {
 
 TEST(SaveLoadTest, Compact64BitPositionsRoundTrip) {
   const uint64_t miss = std::numeric_limits<uint64_t>::max();
-  const std::vector<uint64_t> raw = {uint64_t{1} << 32, miss, std::numeric_limits<uint32_t>::max(),
-                                     uint64_t{1} << 63};
+  const std::vector<uint64_t> raw = {uint64_t{1} << 32, miss, std::numeric_limits<uint32_t>::max(), uint64_t{1} << 63};
   auto reg = MakeRegistry();
   for (const std::string name : {"ListCompactPositions", "ListCompactIndex"}) {
     SCOPED_TRACE(name);
@@ -333,9 +491,8 @@ TEST(SaveLoadTest, Compact64BitPositionsRoundTrip) {
     auto load_reg = MakeRegistry();
     status = loaded.LoadCompiled(blob, load_reg);
     ASSERT_TRUE(status.ok()) << status.ToString();
-    const std::vector<uint64_t> expected = name == "ListCompactPositions"
-                                              ? std::vector<uint64_t>{0, 2, 3}
-                                              : std::vector<uint64_t>{raw[0], raw[2], raw[3]};
+    const std::vector<uint64_t> expected =
+        name == "ListCompactPositions" ? std::vector<uint64_t>{0, 2, 3} : std::vector<uint64_t>{raw[0], raw[2], raw[3]};
     for (ExecEngine* current : {&source, &loaded}) {
       RetType result;
       status = current->Execute(nullptr, &result);
@@ -572,9 +729,19 @@ TEST(SaveLoadTest, BatchDeadAndLiveCFuncRoundTrip) {
 // ---------------------------------------------------------------------------
 TEST(SaveLoadTest, SaveBeforeCompileFails) {
   ExecEngine engine;
-  std::string blob;
+  std::string blob = "unchanged";
   auto st = engine.SaveCompiled(&blob);
   EXPECT_FALSE(st.ok()) << st.ToString();
+  EXPECT_EQ(blob, "unchanged");
+  EXPECT_FALSE(engine.SaveCompiled(nullptr).ok());
+}
+
+TEST(SaveLoadTest, BatchSaveBeforeCompilePreservesOutput) {
+  BatchExecEngine engine;
+  std::string blob = "unchanged";
+  EXPECT_FALSE(engine.SaveCompiled(&blob).ok());
+  EXPECT_EQ(blob, "unchanged");
+  EXPECT_FALSE(engine.SaveCompiled(nullptr).ok());
 }
 
 // ---------------------------------------------------------------------------
@@ -589,9 +756,10 @@ TEST(SaveLoadTest, SaveWithoutOptInFails) {
   ExecEngine engine;  // default option: enable_save_compiled=false
   ASSERT_TRUE(engine.Compile(node, reg).ok());
 
-  std::string blob;
+  std::string blob = "unchanged";
   auto st = engine.SaveCompiled(&blob);
   ASSERT_FALSE(st.ok());
+  EXPECT_EQ(blob, "unchanged");
   // Spot-check that the error message is actionable. We don't pin the
   // exact wording, just the identifier of the option the user needs to
   // flip — that's what makes the message useful.

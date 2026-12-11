@@ -25,10 +25,10 @@ not imply immediate termination or rollback. See
 * [Basic numeric functions](#basic-type-functions)
 * [String functions](#string-functions)
 * [Lists and reductions](#list-type-functions)
-* [Grouping](#groupindex)
+* [Grouping](#grouping)
 * [Element access](#getat), [unique values](#unique), and [sorting](#sortasc)
 * [List arithmetic](#listadd)
-* [Bitmaps and filtering](#genlargebitmap)
+* [Bitmaps and filtering](#bitmap-format)
 * [List casts](#listcast)
 * [Lookups and gathering](#listlookupindex)
 * [Bucketization](#bucketize)
@@ -483,7 +483,13 @@ wraparound. An empty list returns zero.
     f64 Sum(f64list)
 
 ## Max
-Find the maximum value of all the numbers.
+Find the maximum value of all the numbers, without element-type promotion.
+An empty list returns zero.
+
+For floating-point inputs, the first element initializes the result. If it
+is NaN, the result stays NaN; otherwise later NaNs are ignored. Infinities
+participate normally, and equal values retain the first occurrence, including
+the sign of zero. This differs from `GroupMax`, which propagates any NaN.
 
     u8  Max(u8list)
     i8  Max(i8list)
@@ -497,7 +503,13 @@ Find the maximum value of all the numbers.
     f64 Max(f64list)
 
 ## Min
-Find the minimum value of all the numbers.
+Find the minimum value of all the numbers, without element-type promotion.
+An empty list returns zero.
+
+Floating-point NaNs and ties follow the same first-element rule as `Max`.
+For example, `Min([NaN, 1.0])` is NaN, while `Min([1.0, NaN])` is 1.0.
+Here `NaN` denotes an input value, not a built-in DSL literal. Infinities
+participate normally, and a tied zero retains the first zero's sign.
 
     u8  Min(u8list)
     i8  Min(i8list)
@@ -509,6 +521,25 @@ Find the minimum value of all the numbers.
     i64 Min(i64list)
     f32 Min(f32list)
     f64 Min(f64list)
+
+### Reduction Edge Cases
+
+The table summarizes the existing behavior; these functions do not share a
+single NaN policy. `Group*` empty-input entries assume the documented
+two-argument form and IDs produced by `GroupIndex`.
+
+| Function | Empty input | Floating-point NaN behavior |
+| --- | --- | --- |
+| `Sum`, `Avg` | Zero | Ordinary floating-point accumulation propagates NaN |
+| `Min`, `Max` | Zero in the element type | First NaN stays NaN; later NaNs are ignored when the first element is numeric |
+| `Median`, `SortedMedian` | `0.0` | Any NaN produces NaN; `SortedMedian` requires ascending order with NaNs last |
+| `GroupSum`, `GroupAvg` | Empty list | Accumulation propagates NaN within its group |
+| `GroupMin`, `GroupMax` | Empty list | Any NaN in a group produces NaN, independent of position |
+
+Infinities are not clamped. Arithmetic involving opposite infinities, or
+averaging the middle values `-inf` and `+inf`, may itself produce NaN.
+Element-wise `ListMin` / `ListMax` have separate operand-order rules
+documented in their own sections.
 
 ## CountDistinct
 Find the count of unique elements in the list.
@@ -584,6 +615,48 @@ For floating-point lists satisfying this input requirement, returns NaN if any i
     f64 SortedMedian(f32list)
     f64 SortedMedian(f64list)
 
+## Grouping
+
+Use `GroupIndex(keys)` to convert keys, including numeric business IDs, into
+dense group IDs in first-appearance order. Reuse those IDs with `GroupKeys`
+and the aggregations, keeping the values aligned with the original keys:
+
+```text
+keys = ["a", "b", "a"];
+values = [10, 20, 30];
+ids = GroupIndex(keys);          // u64list [0, 1, 0]
+unique_keys = GroupKeys(keys, ids); // stringlist ["a", "b"]
+totals = GroupSum(values, ids);  // i64list [40, 20]
+totals;
+```
+
+The two-argument forms calculate the result size using `GroupCount(ids)`,
+which is `max(ids) + 1`, not the count of unique values in arbitrary IDs.
+Caller-provided sparse IDs are not remapped: aggregation output includes
+the unused positions and allocation scales with the largest ID. For
+example, ID `1000000000u64` implies 1000000001 slots, about 8 GB for an
+`i64` result alone. Prefer `GroupIndex` over passing business IDs directly.
+`UINT64_MAX` is invalid because adding one would overflow.
+
+Unused aggregation positions are not removed: `GroupSum` leaves zero,
+`GroupAvg` divides zero by zero and returns NaN, and `GroupMin` / `GroupMax`
+leave their seeds (`+inf` / `-inf` for floats, `max()` / `lowest()` for
+integers). These empty groups do not occur with unmodified `GroupIndex`
+output.
+
+`GroupKeys` additionally relies on first-appearance IDs numbered 0, 1, 2,
+and so on; arbitrary IDs do not guarantee the documented distinct keys.
+The recommended `GroupIndex(keys)` pairing ensures this ordering and that
+every output group has at least one element.
+
+The registry also exposes three-argument `GroupKeys` / `GroupSum` /
+`GroupMin` / `GroupMax` / `GroupAvg` kernels with an explicit `u64` count
+(and retained `u32` count overloads). Prefer the two-argument forms. Direct
+callers must supply the correct group count, ensure every ID is less than
+that count, and satisfy the buffer/allocation size preconditions. These
+conditions are not checked; a wrong count can corrupt memory rather than
+return `RuntimeError`.
+
 ## GroupIndex
 Assign each element in `keys` a dense 64-bit group id in first-appearance order, starting from 0. Duplicate keys get the same id, so the resulting `u64list` has the same length as `keys` and is the shared input of every other `Group*` function below.
 
@@ -610,7 +683,7 @@ this result must fit in `u64`; `UINT64_MAX` is not a valid group ID.
     u64 GroupCount(u64list group_index)
 
 ## GroupKeys
-Return the distinct keys in first-appearance order, one per group. The output length equals the number of distinct groups. `keys` and `group_index` must have the same length; `group_index` is typically the result of `GroupIndex(keys)`.
+Return the distinct keys in first-appearance order, one per group. The output length equals the number of distinct groups. `keys` and `group_index` must have the same length; use `GroupIndex(keys)` for the required first-appearance group numbering. See the [grouping contract](#grouping) for manual IDs and explicit counts.
 
 When paired with `GroupIndex(keys)`, the first key in each group is preserved, including the first NaN's payload and the sign of the first zero.
 
@@ -1085,6 +1158,36 @@ operand-order behavior, not an ignore-NaN `fmax` operation.
     f32list ListMax(f32list lhs, f32 rhs)
     f64list ListMax(f64list lhs, f64 rhs)
 
+## Bitmap Format
+
+Bitmaps are packed `u8list` values, not lists with one byte per element.
+Element `i` corresponds to bit `i % 8` of `bitmap.data[i / 8]`; the first
+element uses the least significant bit of the first byte. For example,
+`[5u8]` has bits 0 and 2 set.
+
+For `n` elements, the required byte length is `n / 8 + (n % 8 != 0)`.
+`Gen*Bitmap` returns exactly this many bytes and clears unused high bits
+of the final byte. Empty input produces an empty bitmap. Comparison between
+two lists requires equal element counts.
+
+`FilterByBitmap` retains set-bit elements in source order. It requires the
+exact byte length and zero unused high bits. `IfByBitmap` uses a set bit to
+select `lhs` and a clear bit to select `rhs`, broadcasting a scalar operand;
+it accepts at least the required byte length and ignores bits beyond the
+result length. Two list operands must have equal lengths. Length mismatches
+are reported as runtime errors.
+
+```text
+values = [10, 20, 30];
+bitmap = GenLargeBitmap(values, 15); // [6u8]: bits 1 and 2 set
+selected = FilterByBitmap(values, bitmap); // [20, 30]
+IfByBitmap(bitmap, values, 0);      // [0, 20, 30]
+```
+
+`CountBits` counts every set bit in every byte; it has no separate element
+count and does not mask padding. Clear unused bits when building a bitmap
+manually. See [FilterByBitmap](#filterbybitmap) for explicit count kernels.
+
 ## GenLargeBitmap
 Return a bitmap representation after performing a greater-than comparison on all elements in the list.
 
@@ -1248,7 +1351,17 @@ Return a bitmap representing the results of not equal comparisons for each eleme
     u8list GenNotEqualBitmap(f64list, f64list)
 
 ## FilterByBitmap
-Return a new list by filtering out the corresponding elements based on the bitmap.
+Return a new list containing the source elements whose bits are 1, preserving
+source order. See [Bitmap Format](#bitmap-format) for layout, byte length,
+and padding requirements. The two-argument form obtains the selected count
+with `CountBits(bitmap)`.
+
+The registry also exposes three-argument kernels with a final `u64` selected
+count and retained `u32` count overloads. Prefer the two-argument form.
+The explicit count must equal `CountBits(bitmap)` for a valid bitmap.
+Do not use these kernels to validate an unknown count: writes occur before
+the final count check, so undercounting can corrupt memory instead of
+returning `RuntimeError`.
 
     u8list  FilterByBitmap(u8list src, u8list bitmap)
     u16list FilterByBitmap(u16list src, u8list bitmap)
@@ -1262,7 +1375,10 @@ Return a new list by filtering out the corresponding elements based on the bitma
     f64list FilterByBitmap(f64list src, u8list bitmap)
 
 ## CountBits
-Count the number of 1s in the bitmap.
+Count the number of 1s in all bytes of the bitmap, including any set padding
+bits. It does not know the corresponding list length. Generated bitmaps have
+zero padding; manually constructed ones must clear unused high bits before
+filtering.
 
     u64 CountBits(u8list)
 
@@ -1351,7 +1467,10 @@ Traverse the list to find all values that meet the condition of being not equal 
     f64list IfNotEqual(f64list src, f64 cmp_value, f64 target_value)
 
 ## IfByBitmap
-Return a new list based on the values from the bitmap.
+Return a new list selecting `lhs` for each set bit and `rhs` for each clear
+bit. A scalar operand is broadcast; list operands must have equal lengths.
+The result length is the list operand's length. See
+[Bitmap Format](#bitmap-format) for bit order and minimum bitmap byte length.
 
     u8list  IfByBitmap(u8list bitmap, u8list lhs, u8 rhs)
     u16list IfByBitmap(u8list bitmap, u16list lhs, u16 rhs)

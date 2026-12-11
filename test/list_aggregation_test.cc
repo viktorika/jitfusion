@@ -35,7 +35,54 @@ void CheckIntegerSumCase(const std::unique_ptr<FunctionRegistry>& registry, cons
   EXPECT_EQ(std::get<SumType>(result), expected);
 }
 
+template <typename T>
+void CheckMinMaxCase(const std::unique_ptr<FunctionRegistry>& registry, const char* function,
+                     const std::vector<T>& data, T expected) {
+  SCOPED_TRACE(function);
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(data));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(function, std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  const T actual = std::get<T>(result);
+  if (std::isnan(expected)) {
+    EXPECT_TRUE(std::isnan(actual));
+    return;
+  }
+  EXPECT_EQ(actual, expected);
+  EXPECT_EQ(std::signbit(actual), std::signbit(expected));
+}
+
+template <typename T>
+void CheckMinMaxSpecialValues() {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const T inf = std::numeric_limits<T>::infinity();
+  for (const auto* function : {"Min", "Max"}) {
+    SCOPED_TRACE(function);
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{}, T{0}));
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{nan, T{1}}, nan));
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{T{1}, nan}, T{1}));
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{nan, nan}, nan));
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{T{0}, -T{0}}, T{0}));
+    ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, function, std::vector<T>{-T{0}, T{0}}, -T{0}));
+  }
+  ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, "Min", std::vector<T>{T{1}, nan, T{2}}, T{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, "Max", std::vector<T>{T{1}, nan, T{2}}, T{2}));
+  ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, "Min", std::vector<T>{inf, T{1}, -inf}, -inf));
+  ASSERT_NO_FATAL_FAILURE(CheckMinMaxCase(registry, "Max", std::vector<T>{-inf, T{1}, inf}, inf));
+}
+
 }  // namespace
+
+TEST(FunctionTest, MinMaxF32SpecialValues) { CheckMinMaxSpecialValues<float>(); }
+
+TEST(FunctionTest, MinMaxF64SpecialValues) { CheckMinMaxSpecialValues<double>(); }
 
 TEST(FunctionTest, SumTest1) {
   std::vector<uint8_t> data = {1, 2, 10, 11};

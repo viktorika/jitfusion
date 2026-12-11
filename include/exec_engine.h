@@ -25,11 +25,11 @@ class JitCore;  // private, defined in src/jit_core.h
 // BatchExecEngine (include/batch_exec_engine.h) instead.
 //
 // Thread-safety contract:
-// - Compile() is NOT thread-safe and must not run concurrently with any other
-//   method on the same ExecEngine instance. It mutates the engine's internal
-//   JIT state, const-value arena and function-pointer table.
-// - After a successful Compile(), the Execute* overloads are safe to invoke
-//   concurrently from multiple threads on the same ExecEngine, provided each
+// - Compile() and LoadCompiled() are NOT thread-safe and must not run
+//   concurrently with any other method on the same ExecEngine instance.
+//   They replace its JIT state and function-pointer table.
+// - After a successful Compile() or LoadCompiled(), the Execute* overloads
+//   are safe to invoke concurrently on the same ExecEngine, provided each
 //   thread uses its own ExecContext. During execution the engine itself is
 //   only read; all per-call mutable state (arena, error list, intermediate
 //   allocations) lives inside ExecContext.
@@ -75,6 +75,8 @@ class ExecEngine {
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, void* result);
 
   // --- Introspection -------------------------------------------------------
+  // Borrowed view owned by this engine. Copy to std::string to retain it
+  // across Compile(), successful LoadCompiled(), or engine destruction.
   [[nodiscard]] std::string_view GetIRCode() const;
 
   // --- Persistence ---------------------------------------------------------
@@ -96,16 +98,20 @@ class ExecEngine {
   //     the same FunctionSignature; addresses may differ across
   //     processes (the whole point of relocatable globals), but
   //     names + param/ret types must match.
-  //   * GetIRCode() is NOT populated after LoadCompiled — IR is never
-  //     rebuilt. This is intentional.
+  //   * GetIRCode() is empty after a successful LoadCompiled; IR is never
+  //     rebuilt. A failed load preserves the existing IR.
   //
   // SaveCompiled requires ExecEngineOption::enable_save_compiled=true at
   // the time of Compile(); otherwise no object bytes are captured and
   // SaveCompiled returns an error. Blobs saved by ExecEngine can ONLY
   // be loaded by ExecEngine::LoadCompiled — loading a batch blob into
   // ExecEngine (or vice versa) fails cleanly with a mode mismatch
-  // message.
+  // message. On success, SaveCompiled replaces *out with one artifact;
+  // on a non-OK status, *out is unchanged.
   Status SaveCompiled(std::string* out) const;
+  // Success replaces the current compilation. Failure leaves the engine
+  // unchanged, including existing code, IR, options, and captured bytes.
+  // A never-compiled engine still has no executable code after a failure.
   Status LoadCompiled(std::string_view bytes, const std::unique_ptr<FunctionRegistry>& func_registry,
                       const LoadCompiledOptions& opts = {});
 

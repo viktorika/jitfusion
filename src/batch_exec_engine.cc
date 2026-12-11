@@ -2,11 +2,10 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 18:00:00
+ * @Last Modified time: 2026-12-11 14:24:51
  */
 #include "batch_exec_engine.h"
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -198,7 +197,10 @@ Status BatchExecEngine::SaveCompiled(std::string* out) const {
   header.mode = ArtifactMode::kBatch;
   header.fp_math_mode = option.fp_math_mode;
   header.per_entry_ret_types = ret_types_;
-  return SerializeArtifact(header, obj, out);
+  std::string bytes;
+  JF_RETURN_NOT_OK(SerializeArtifact(header, obj, &bytes));
+  out->swap(bytes);
+  return Status::OK();
 }
 
 Status BatchExecEngine::LoadCompiled(std::string_view bytes, const std::unique_ptr<FunctionRegistry>& func_registry,
@@ -212,7 +214,7 @@ Status BatchExecEngine::LoadCompiled(std::string_view bytes, const std::unique_p
 
   ExecEngineOption new_opt = core_->GetOption();
   new_opt.fp_math_mode = header.fp_math_mode;
-  core_ = std::make_unique<JitCore>(new_opt);
+  auto new_core = std::make_unique<JitCore>(new_opt);
 
   const size_t n = header.per_entry_ret_types.size();
   std::vector<std::string> symbol_names;
@@ -221,8 +223,9 @@ Status BatchExecEngine::LoadCompiled(std::string_view bytes, const std::unique_p
     symbol_names.emplace_back(kEntryFunctionName + std::to_string(i));
   }
   std::vector<char*> func_ptrs;
-  JF_RETURN_NOT_OK(core_->LoadObject(obj_view, symbol_names, func_registry, &func_ptrs));
+  JF_RETURN_NOT_OK(new_core->LoadObject(obj_view, symbol_names, func_registry, &func_ptrs));
 
+  core_ = std::move(new_core);
   entry_func_ptrs_ = std::move(func_ptrs);
   ret_types_ = std::move(header.per_entry_ret_types);
   return Status::OK();
