@@ -2,6 +2,24 @@
 
 An execution engine utilizing DSL in combination with jitfusion.
 
+## Contents
+
+* [Quick start](#quick-start)
+* [DSL rules](#dsl-rule)
+* [Operators and precedence](#logical-operator-precedence)
+* [Control flow and truth values](#control-flow-and-truth-values)
+* [Variables and scopes](#variables-and-scopes)
+* [String literals](#string-literals)
+* [Integer types and list literals](#integer-types)
+* [Floating-point literals](#floating-point-literals)
+* [Function calls and type matching](#function-calls-and-type-matching)
+* [Execution APIs](#execution-api)
+* [Expression variables](#expression-variables)
+* [Pipeline execution order](#execution-order)
+* [Callbacks and data lifetime](#callbacks-and-data-lifetime)
+* [Errors and diagnostics](#errors-and-diagnostics)
+* [Built-in functions](../doc/function.md)
+
 # How to use
 Athena ships two sibling classes, picked by the shape of your DSL code:
 
@@ -15,6 +33,166 @@ Athena ships two sibling classes, picked by the shape of your DSL code:
 
 Both classes live in `namespace athena`, are declared in the same header
 `athena/athena.h`, and depend on the <span style="color:red">athena target</span>.
+
+## Quick Start
+
+Build and install JitFusion as described in the
+[main README](../README.md#install), with matching LLVM 19.1.7 available.
+The programs below include `"athena.h"`, supported by both the installed
+CMake targets and the source-tree targets. When embedding the source tree
+with `add_subdirectory`, link the `athena` target.
+
+### Expression Quick Start
+
+[examples/athena_expression.cc](../examples/athena_expression.cc) is a
+complete program that loads one input value and returns twice that value:
+
+```c++
+#include "athena.h"
+#include <cstdint>
+#include <iostream>
+#include <memory>
+
+using namespace athena;
+
+int32_t LoadValue(void* data, int32_t index) {
+  return static_cast<int32_t*>(data)[index];
+}
+
+int main() {
+  std::unique_ptr<FunctionRegistry> registry;
+  auto status = FunctionRegistryFactory::CreateFunctionRegistry(&registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  FunctionSignature signature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
+  status = registry->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(LoadValue));
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+
+  AthenaExpression expression;
+  status = expression.Compile("x = load(entry_arg, 0); x * 2;", registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  int32_t input = 21;
+  RetType result;
+  status = expression.Execute(&input, &result);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  std::cout << std::get<int32_t>(result) << '\n';
+}
+```
+
+Output: `42`. The final DSL statement has type `i32`, so the matching
+`RetType` alternative is `int32_t`. Use `std::get_if` or `std::visit` when
+the result type is not known in advance. Strings and lists returned through
+`RetType` are owning `std::string` / `std::vector` values.
+
+### Pipeline Quick Start
+
+[examples/athena_pipeline.cc](../examples/athena_pipeline.cc) registers a
+store callback and compiles two independent programs. Both programs may
+use a variable named `x`; their scopes are independent. They write separate
+output elements and do not depend on execution order.
+
+```c++
+#include "athena.h"
+#include <array>
+#include <cstdint>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace athena;
+
+int32_t LoadValue(void* data, int32_t index) {
+  return static_cast<int32_t*>(data)[index];
+}
+
+void StoreValue(void* output, int32_t index, int32_t value) {
+  static_cast<int32_t*>(output)[index] = value;
+}
+
+int main() {
+  std::unique_ptr<FunctionRegistry> registry;
+  auto status = FunctionRegistryFactory::CreateFunctionRegistry(&registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  status = registry->RegisterReadOnlyCFunc(
+      FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32),
+      reinterpret_cast<void*>(LoadValue));
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  status = registry->RegisterStoreCFunc(
+      FunctionSignature("store", {ValueType::kPtr, ValueType::kI32, ValueType::kI32}, ValueType::kVoid),
+      reinterpret_cast<void*>(StoreValue), 1);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+
+  const std::vector<std::string> programs{
+      R"(x = load(entry_arg, 0);
+         y = 0;
+         when x > 0 { y = x * 2; }
+         else { y = -1; }
+         store(output, 0, y);)",
+      R"(x = load(entry_arg, 1);
+         store(output, 1, if(x > 0, x, 0));)",
+  };
+  AthenaPipeline pipeline;
+  status = pipeline.Compile(programs, registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  std::array<int32_t, 2> input{10, -3};
+  std::array<int32_t, 2> output{};
+  ExecContext context(4096);
+  status = pipeline.Execute(context, input.data(), output.data());
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  std::cout << output[0] << ' ' << output[1] << '\n';
+}
+```
+
+Output: `20 0`. Keep input and output memory separate where their accessed
+bytes would overlap. Reuse `context` for subsequent calls on the same
+thread; the engine clears it automatically after execution. The
+`exec_ctx_arena_alloc_min_chunk_size` option does not size an explicitly
+constructed context; choose its constructor argument yourself.
+
+### Build the Examples
+
+The standalone [example CMake project](../examples/CMakeLists.txt) uses
+`find_package(jitfusion CONFIG REQUIRED)` and links the exported
+`jitfusion::athena` target. From the repository root:
+
+```bash
+cmake -S examples -B examples-out -DCMAKE_PREFIX_PATH=/path/to/install
+cmake --build examples-out -j
+ctest --test-dir examples-out --output-on-failure
+./examples-out/athena_expression_example
+./examples-out/athena_pipeline_example
+```
+
+The matching `llvm-config` must be on `PATH`; it selects the LLVM library
+directory for the example executables. The project also tests AST usage,
+string/list ownership, and compiled-artifact save/load.
 
 ## DSL Rule
 
@@ -37,6 +215,8 @@ when condition1 {
 ```
 
 Note: Variables modified inside `when` branches must maintain the same type as their original declaration. Nested `when` blocks are also supported.
+`elif` branches are optional; at most one `else` is allowed, and it must be
+last. A completed `when` chain has no trailing semicolon.
 
 * 5.You can obtain the input parameter pointer through the `entry_arg` name and the output parameter pointer through the `output` name. (The `exec_ctx` identifier is also still recognised as a legacy keyword that materialises the `ExecContext` pointer; new code does not need to pass it because functions registered via `RegisterReadOnlyCFuncWithExecCtx` get it injected by codegen.)
 
@@ -57,6 +237,105 @@ Note: Variables modified inside `when` branches must maintain the same type as t
      line comment */
   r = a;
   ```
+
+### Logical Operator Precedence
+
+The following table lists operator groups from highest to lowest precedence.
+Binary operators in the same row associate left-to-right; unary operators
+nest right-to-left. Parentheses override precedence.
+
+| Operators | Meaning |
+| --- | --- |
+| `(expression)`, function calls | Grouping and calls |
+| Unary `+`, `-`, `~`, `not` / `!` | Unary numeric, bitwise, and logical operations |
+| `*`, `/`, `%` | Multiplication, division, remainder |
+| Binary `+`, `-` | Addition/subtraction; `+` also concatenates strings or same-type lists |
+| `<<`, `>>` | Shifts |
+| `<`, `<=`, `>`, `>=` | Ordering comparisons |
+| `==`, `!=` / `<>` | Equality comparisons |
+| `&` | Bitwise AND |
+| `^` | Bitwise XOR |
+| `\|` | Bitwise OR |
+| `in` | Membership |
+| `and` / `&&` | Short-circuit logical AND |
+| `or` / `\|\|` | Short-circuit logical OR |
+
+Assignment is statement syntax, not an expression operator. Comparison
+chains do not have Python semantics: `a < b < c` means `(a < b) < c`.
+Use `a < b and b < c` to test an interval.
+
+`not` and `!` are equivalent unary operators, following C++ logical-negation
+precedence. They bind more tightly than binary arithmetic, comparison, membership
+(`in`), `and`, and `or` operators. In particular:
+
+```text
+not a == b       // parsed as (not a) == b
+not a in values  // parsed as (not a) in values
+```
+
+To negate an entire comparison or membership test, use parentheses:
+
+```text
+not (a == b)
+not (a in values)
+```
+
+The same rules apply to `!`. Unlike Python, Athena does not give keyword
+`not` a lower precedence than comparisons or membership tests. For example,
+with `a = 2u8; b = 3u8;`, `not a == b` returns 0, whereas `not (a == b)`
+returns 1. Membership is a DSL operator, not a built-in C++ operator.
+
+### Control Flow and Truth Values
+
+Conditions must be numeric. Zero, including `-0.0`, is false; nonzero
+numbers, infinities, and NaN are true. Strings, lists, and pointers are not
+implicitly truthy. Logical and comparison results are `u8` values 0 or 1,
+not a separate `bool` type; the literals `true` and `false` also have type
+`u8`.
+
+`and` / `&&` evaluates its right operand only when its left operand is true.
+`or` / `||` evaluates its right operand only when its left operand is false.
+Both return a truth value, not one of their operands.
+
+`if(condition, then_value, else_value)` evaluates the condition and only
+the selected value expression. `switch(condition1, value1, condition2,
+value2, ..., default_value)` tests conditions in order and evaluates only
+the first matching value, or the default. It is not C++'s selector/case
+switch syntax. All branches are type-checked even when a condition is a
+constant. Branch result types must be identical or compatible numeric types.
+
+`when` / `elif` evaluates conditions in order and executes at most one body;
+an optional `else` runs if none match. With no match and no `else`, outer
+variables retain their previous values. Ordinary function calls do not
+provide conditional argument evaluation; put expensive or fallible work
+inside an `if` / `switch` branch or a `when` body when it must be conditional.
+
+### Variables and Scopes
+
+Identifiers match `[a-zA-Z][a-zA-Z_0-9]*` and are case-sensitive. A leading
+underscore is not accepted. Keywords and `entry_arg`, `output`, and
+`exec_ctx` cannot be used as variable names.
+
+Names become visible after their assignment; referring to a missing name
+is a compile error. Reassigning an existing name must preserve its type.
+`let` makes a binding immutable, including in nested branches, and cannot
+redeclare a visible name. A plain assignment to an existing outer name
+updates that name rather than declaring a new shadowing variable.
+
+A variable first defined in a `when` body is local to that body and its
+nested blocks. It is not visible in sibling `elif` / `else` branches or
+after the chain. Initialize a variable before the chain if it must survive:
+
+```text
+r = 0;
+when true { local = 2; r = local; }
+// r is visible here; local is not.
+```
+
+Each code string passed to `AthenaPipeline::Compile` has an independent
+scope, even if grouping places multiple strings in one compiled entry.
+One string cannot reference another string's variables. Put dependent
+statements in a single string.
 
 ### String Literals
 
@@ -113,6 +392,9 @@ For example, `[-1, 2]` is an `i32list`, `[1i8, 2i8]` is an `i8list`, and
 `CastI8List([-128, 127])` for a narrow signed list, and
 `[1i64, 3000000000]` rather than `[1, 3000000000]` for wide integers.
 Variables, function calls and binary expressions are not list elements.
+An empty list literal `[]` is not accepted because it has no element type.
+Use, for example, `Truncate([0i32], 0u64)` for an empty `i32list`, or return a
+typed empty list from a registered callback.
 
 ### Floating-Point Literals
 
@@ -163,7 +445,29 @@ See [String-to-Integer Casts](../README.md#string-to-integer-casts) for error
 propagation and compiled-artifact upgrade notes. Numeric literal parsing
 is separate and continues to report invalid literals during compilation.
 
-## Execute Funtion
+### Function Calls and Type Matching
+
+Built-ins are registered by `FunctionRegistryFactory`; custom functions must
+be registered before `Compile`. Names are case-sensitive. Calls match the
+function name and exact parameter types, not C++ implicit-conversion rules.
+The arithmetic promotions described above do not convert function arguments
+to fit a signature.
+
+```text
+GetAt([10, 20], 0u64);       // accepted: GetAt(i32list, u64)
+GetAt([10, 20], CastU64(0)); // accepted: explicit conversion
+// GetAt([10, 20], 0);      // rejected: no GetAt(i32list, i32)
+// 1u8 in [1, 2];           // rejected: u8 versus i32list
+1u8 in [1u8, 2u8];         // accepted
+```
+
+Use literal suffixes or `Cast*` / `Cast*List` explicitly. C callbacks must
+use the matching physical C++ types, including `{data, uint64_t len}` string
+and list structs. Overloads cannot differ only by return type. See the
+[registration contract](../README.md#function-registration-and-type-matching)
+and [function reference](../doc/function.md) for supported signatures.
+
+## Execution API
 
 `AthenaExpression` — expression mode:
 ```c++
@@ -183,7 +487,13 @@ is separate and continues to report invalid literals during compilation.
   Status Execute(ExecContext& exec_ctx, void* entry_arguments, void* result);
 ```
 
-`AthenaExpression` returns a value through the last statement and requires that no write operations occur during the process; otherwise, it results in undefined behavior. `AthenaPipeline` accepts multiple sets of code; each statement requires the user to define a custom store function to write data. The engine performs merge and optimization processing on all the code.
+`AthenaExpression` returns the final statement's non-void value through
+`RetType` and is intended for read-only computations. Use `AthenaPipeline`
+for output-writing programs. Pipeline assignments and intermediate
+computations do not need store functions; call a registered store only at
+the points where data should be written to `output`. The engine groups and
+optimizes the programs but does not return their final values through
+`RetType`.
 
 ### Expression Variables
 
@@ -225,7 +535,20 @@ order-dependent calculations, put them in one pipeline and express data
 dependencies through variables, or execute dependent stages in separate
 calls in the required order.
 
-The `Execute` overloads that accept an `ExecContext&` parameter allow you to reuse a pre-allocated ExecContext, avoiding repeated memory allocation overhead. This is useful for high-performance scenarios where the execution engine is called frequently.
+### Callbacks and Data Lifetime
+
+The [main memory contract](../README.md#input--output-memory-contract)
+applies to both Athena classes. Input bytes that are read must not be
+modified during execution; output writes must not overlap those reads.
+These are unchecked optimization preconditions, not pointer checks.
+
+The `ExecContext&` overloads allow reuse of an arena: construct
+`ExecContext context(4096)` and pass it to repeated executions on one thread.
+The engine resets it after each compiled entry, also on recorded runtime
+errors. Do not manually clear it between calls or share it between workers.
+Compile once before starting concurrent execution; do not compile or destroy
+the engine while another thread is executing it. Mutable application output
+and callback state also require appropriate ownership or synchronization.
 
 It is recommended to divide custom functions into two categories: read-only functions and store functions. Read-only functions can either be data loading functions or computation functions that generate an intermediate variable. It is not recommended for computation functions to directly modify parameter variables; instead, they should return the computation result by generating a new variable. In this case, you can set a read-only attribute for your function, as shown in the code below.
 
@@ -236,7 +559,8 @@ uint32_t LoadU32(void* entry_arguments, int32_t index) {
 }
 
 FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kU32);
-EXPECT_TRUE(func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadU32)).ok());
+auto status = func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadU32));
+if (!status.ok()) { /* report status.ToString() and stop */ }
 ```
 
 When registering a store function, specify which parameter receives the `OutputNode` pointer.
@@ -245,17 +569,78 @@ In the example below, `1` selects the first parameter, `output`, of `StoreF32`.
 
 ```c++
 
-int32_t StoreF32(void* output, int32_t index, float value) {
+void StoreF32(void* output, int32_t index, float value) {
   reinterpret_cast<float*>(output)[index] = value;
-  return 0;
 }
 
-FunctionSignature sign("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kI32);
-EXPECT_TRUE(func_registry->RegisterStoreCFunc(sign, reinterpret_cast<void*>(StoreF32), 1).ok());
+FunctionSignature sign("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid);
+auto status = func_registry->RegisterStoreCFunc(sign, reinterpret_cast<void*>(StoreF32), 1);
+if (!status.ok()) { /* report status.ToString() and stop */ }
 ```
 
 
-For more details, please refer to the test files in the `athena/test/` directory.
+The registration snippets above are fragments; the quick starts contain
+complete programs. For string/list callbacks, use `StringStruct` /
+`*ListStruct`, not `std::string` / `std::vector` in the registered ABI.
+Lengths count bytes for strings and elements for lists. Strings need not
+be NUL-terminated and may contain embedded NUL bytes; use `len`, not
+`strlen`. A zero length permits `data == nullptr`; do not dereference it
+or pass it to routines requiring a valid pointer. `StringLen` counts bytes,
+not Unicode characters.
+
+Input callbacks may borrow storage from caller-owned strings/vectors that
+remain valid throughout execution. Computed payloads may use the context
+arena via `RegisterReadOnlyCFuncWithExecCtx`; the C callback has a final
+`void* context` parameter, omitted from the DSL signature. Never return
+pointers into callback-local strings, vectors, or stack buffers.
+
+Arena-backed results expire when the current execution ends. A store that
+preserves a string/list must deep-copy it inside the callback, rather than
+save its struct or pointer. For example:
+
+```c++
+void StoreName(void* output, StringStruct value) {
+  auto& name = static_cast<Output*>(output)->name;
+  if (value.len == 0) {
+    name.clear();
+  } else {
+    name.assign(value.data, static_cast<size_t>(value.len));
+  }
+}
+```
+
+Here `Output` is a caller-owned struct containing `std::string name`.
+[examples/string_list.cc](../examples/string_list.cc) provides the complete
+input struct, load callbacks, string/list deep-copy stores, registration,
+and execution. Its output is `Ada! 2 3 4`, read safely after execution.
+Results returned through `RetType` are copied into owning C++ values before
+arena cleanup and need no store callback.
+
+### Errors and Diagnostics
+
+Check every registry, compilation, and execution status. Parsing, unknown
+variables/functions, and type mismatches fail compilation; `ToString()`
+includes source line/column information for DSL diagnostics. Runtime errors
+recorded by kernels or context-aware callbacks are reported after the
+current entry returns, not at the exact failing operation. Stores may still
+run; Pipeline execution continues through other entries and aggregates
+errors. A failure is not a transaction rollback.
+
+Do not consume returned values or treat raw outputs as complete when the
+execution status is non-OK. Do not execute before successful compilation or
+after a failed recompilation. Unchecked numeric, buffer, allocation, and
+aliasing preconditions do not guarantee a clean error or `RuntimeError`;
+the engine is not a safety boundary for untrusted DSL or input. See
+[errors and lifecycle](../README.md#errors-and-execution-lifecycle) and
+[numeric preconditions](../README.md#numeric-operation-preconditions).
+
+For IR inspection, set `ExecEngineOption::dump_ir=true` before constructing
+Athena and compiling, then call `GetIRCode()`. It is empty by default. Both
+Athena classes accept the engine options, including floating-point mode,
+but do not expose the engine's save/load API.
+
+For more details, refer to the tests in `athena/test/` and the
+[thread-safety contract](../README.md#thread-safety).
 
 # Supported functions
 

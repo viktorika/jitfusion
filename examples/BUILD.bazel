@@ -1,0 +1,43 @@
+load(":examples.bzl", "example")
+
+example(
+    name = "exec_engine",
+    dep = "//:jitfusion",
+    expected_output = "200",
+)
+
+example(
+    name = "batch_exec_engine",
+    dep = "//:jitfusion",
+    expected_output = "10 20 1.5",
+)
+
+example(
+    name = "athena_expression",
+    dep = "//:athena",
+    expected_output = "42",
+)
+
+example(
+    name = "athena_pipeline",
+    dep = "//:athena",
+    expected_output = "20 0",
+)
+
+example(
+    name = "string_list",
+    dep = "//:athena",
+    expected_output = "Ada! 2 3 4",
+)
+
+example(
+    name = "arena_list",
+    dep = "//:jitfusion",
+    expected_output = "1 2 3 4",
+)
+
+example(
+    name = "save_load",
+    dep = "//:jitfusion",
+    expected_output = "42",
+)

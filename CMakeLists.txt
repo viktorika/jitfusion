@@ -138,8 +138,11 @@ target_include_directories(jitfusion
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jitfusion>
     PRIVATE
         src)
+target_include_directories(jitfusion SYSTEM INTERFACE "${LLVM_PREFIX}/include")
+target_compile_features(jitfusion PUBLIC cxx_std_17)
 target_link_libraries(jitfusion ${LLVM_LIBS})
 
 # xsimd is only used by src/function/list_arithmetic.cc and never leaks into
@@ -182,7 +185,8 @@ file(GLOB_RECURSE ATHENA_SRC
 add_library(athena ${ATHENA_SRC})
 target_include_directories(athena PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/athena>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/athena>)
 target_link_libraries(athena jitfusion)
 
 file(GLOB_RECURSE ATHENA_TEST_SRC "athena/test/*.cc")
@@ -219,7 +223,7 @@ endif()
 #   <prefix>/lib/cmake/jitfusion/jitfusion{Config,ConfigVersion,Targets}.cmake
 #
 # Downstream usage:
-#   find_package(jitfusion 1.2 REQUIRED)
+#   find_package(jitfusion CONFIG REQUIRED)
 #   target_link_libraries(my_app PRIVATE jitfusion::jitfusion jitfusion::athena)
 #
 # Set JITFUSION_INSTALL=OFF if you are embedding jitfusion via
@@ -303,4 +307,10 @@ check_required_components(jitfusion)
             "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}"
         OPTIONAL)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/athena/README.md"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}/athena")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/doc/"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}/doc")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}/examples")
 endif()

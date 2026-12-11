@@ -2,6 +2,37 @@
 
 The following are the currently supported functions:
 
+## Using This Reference
+
+See the [Athena quick starts](../athena/README.md#quick-start) for complete
+programs and the [AST example](../examples/exec_engine.cc) for direct node
+construction. Signatures below use DSL names; for example, `i32` is
+`int32_t`, `f64` is `double`, and `i32list` crosses the callback boundary as
+`I32ListStruct`, not `std::vector<int32_t>`.
+
+Function calls match exact parameter types. Use suffixes or explicit casts,
+for example `GetAt([10, 20], 0u64)`, rather than assuming a default `i32`
+literal is converted to a `u64` parameter. Operator arithmetic promotion is
+separate. The registry factory installs the built-ins before custom callback
+registration. Check compilation and execution statuses; runtime errors do
+not imply immediate termination or rollback. See
+[registration](../README.md#function-registration-and-type-matching),
+[errors](../README.md#errors-and-execution-lifecycle), and
+[data lifetime](../athena/README.md#callbacks-and-data-lifetime).
+
+## Contents
+
+* [Basic numeric functions](#basic-type-functions)
+* [String functions](#string-functions)
+* [Lists and reductions](#list-type-functions)
+* [Grouping](#groupindex)
+* [Element access](#getat), [unique values](#unique), and [sorting](#sortasc)
+* [List arithmetic](#listadd)
+* [Bitmaps and filtering](#genlargebitmap)
+* [List casts](#listcast)
+* [Lookups and gathering](#listlookupindex)
+* [Bucketization](#bucketize)
+
 String/list `len` fields and length/count results use `u64`. `GetAt` and
 `Truncate` accept `u64` positions/lengths and retain their `u32` overloads.
 `Group*` kernels and `FilterByBitmap` also retain `u32` count overloads.
@@ -1016,6 +1047,13 @@ Return a new list after performing the round operation on all elements in the li
 ## ListMin
 Return a new list after performing the min operation between each element in the list and a given number.
 
+Each result is `rhs < lhs[i] ? rhs : lhs[i]`, in both SIMD and scalar paths.
+For floating-point input, if either operand is NaN the comparison is false
+and `lhs[i]` is retained. Thus a NaN in the list propagates, while a NaN
+`rhs` leaves a non-NaN list element unchanged. Equal values also retain
+`lhs[i]`, including the sign of zero. This is operand-order-sensitive
+`std::min` behavior, not an ignore-NaN `fmin` operation.
+
     u8list  ListMin(u8list lhs, u8 rhs)
     u16list ListMin(u16list lhs, u16 rhs)
     u32list ListMin(u32list lhs, u32 rhs)
@@ -1029,6 +1067,12 @@ Return a new list after performing the min operation between each element in the
 
 ## ListMax
 Return a new list after performing the max operation between each element in the list and a given number.
+
+Each result is `lhs[i] < rhs ? rhs : lhs[i]`, in both SIMD and scalar paths.
+If either floating-point operand is NaN, or the values compare equal,
+`lhs[i]` is retained, including a list NaN or the sign of zero. A NaN
+`rhs` leaves a non-NaN list element unchanged. This is `std::max`
+operand-order behavior, not an ignore-NaN `fmax` operation.
 
     u8list  ListMax(u8list lhs, u8 rhs)
     u16list ListMax(u16list lhs, u16 rhs)
@@ -1496,7 +1540,10 @@ Numeric/String list to numeric list conversion:
     f64list CastF64List(i64list src)
     f64list CastF64List(f32list src)
 
-Note: CastF32List and CastF64List do not support stringlist input. String to integer list conversion uses std::from_chars internally. String to floating-point list conversion is not supported in C++17.
+Note: This library does not provide `stringlist` overloads of `CastF32List`
+or `CastF64List`. String-to-integer list conversion uses `std::from_chars`
+internally; this is a library limitation, not a general statement about
+what C++17 implementations can parse.
 
 Numeric list to string list conversion:
 

@@ -2,8 +2,9 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-09 14:40:12
+ * @Last Modified time: 2026-12-11 13:03:53
  */
+#include <array>
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -120,6 +121,60 @@ TEST(LogicalOpTest, LogicalWithNot) {
   RetType ret;
   ASSERT_TRUE(athena.Execute(nullptr, &ret).ok());
   EXPECT_EQ(std::get<uint8_t>(ret), true);
+}
+
+TEST(LogicalOpTest, NotBindsMoreTightlyThanEquality) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  struct PrecedenceCase {
+    const char* expression;
+    uint8_t expected;
+  };
+  const std::array<PrecedenceCase, 12> cases = {
+      PrecedenceCase{"not a == b", 0}, PrecedenceCase{"(not a) == b", 0}, PrecedenceCase{"not (a == b)", 1},
+      PrecedenceCase{"!a == b", 0},    PrecedenceCase{"(!a) == b", 0},    PrecedenceCase{"!(a == b)", 1},
+      PrecedenceCase{"not a != b", 1}, PrecedenceCase{"(not a) != b", 1}, PrecedenceCase{"not (a != b)", 0},
+      PrecedenceCase{"!a != b", 1},    PrecedenceCase{"(!a) != b", 1},    PrecedenceCase{"!(a != b)", 0},
+  };
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.expression);
+    AthenaExpression athena;
+    auto status = athena.Compile(std::string("a = 2u8; b = 3u8; ") + test.expression + ";", func_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType ret;
+    status = athena.Execute(nullptr, &ret);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<uint8_t>(ret));
+    EXPECT_EQ(std::get<uint8_t>(ret), test.expected);
+  }
+}
+
+TEST(LogicalOpTest, NotBindsMoreTightlyThanMembership) {
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  struct PrecedenceCase {
+    const char* expression;
+    uint8_t expected;
+  };
+  const std::array<PrecedenceCase, 12> cases = {
+      PrecedenceCase{"not a in [0u8, 2u8]", 1},   PrecedenceCase{"(not a) in [0u8, 2u8]", 1},
+      PrecedenceCase{"not (a in [0u8, 2u8])", 0}, PrecedenceCase{"!a in [0u8, 2u8]", 1},
+      PrecedenceCase{"(!a) in [0u8, 2u8]", 1},    PrecedenceCase{"!(a in [0u8, 2u8])", 0},
+      PrecedenceCase{"not a in [1u8, 3u8]", 0},   PrecedenceCase{"(not a) in [1u8, 3u8]", 0},
+      PrecedenceCase{"not (a in [1u8, 3u8])", 1}, PrecedenceCase{"!a in [1u8, 3u8]", 0},
+      PrecedenceCase{"(!a) in [1u8, 3u8]", 0},    PrecedenceCase{"!(a in [1u8, 3u8])", 1},
+  };
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.expression);
+    AthenaExpression athena;
+    auto status = athena.Compile(std::string("a = 2u8; ") + test.expression + ";", func_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType ret;
+    status = athena.Execute(nullptr, &ret);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<uint8_t>(ret));
+    EXPECT_EQ(std::get<uint8_t>(ret), test.expected);
+  }
 }
 
 TEST(LogicalOpTest, DeepNestedLogical) {

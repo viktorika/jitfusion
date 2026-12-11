@@ -6,5 +6,6 @@ compile_commands.json
 MODULE.bazel.lock
 /build
 /cmake-build*
+/examples-out/
 /out
 .bazelrc

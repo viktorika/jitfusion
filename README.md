@@ -1,14 +1,50 @@
 # jitfusion
 A high-performance execution engine based on LLVM JIT.
 
+## Start Here
+
+| Input / output | API | Example |
+| --- | --- | --- |
+| One AST root, one returned value | `jitfusion::ExecEngine` | [AST example](examples/exec_engine.cc) |
+| Several independent AST roots sharing one JIT module | `jitfusion::BatchExecEngine` | [Batch example](examples/batch_exec_engine.cc) |
+| DSL statement sequence, final value returned through `RetType` | `athena::AthenaExpression` | [Expression quick start](athena/README.md#expression-quick-start) |
+| DSL programs writing through custom store callbacks | `athena::AthenaPipeline` | [Pipeline quick start](athena/README.md#pipeline-quick-start) |
+
+Compile once, check the compilation status, then execute repeatedly with new
+inputs. The registry factory registers the built-in functions; add application
+callbacks before compilation. A registry entry describes a C function or LLVM
+codegen callback, not a DSL function body.
+
+## Contents
+
+* [Build and install](#build)
+* [AST usage](#how-to-use)
+* [Function registration and type matching](#function-registration-and-type-matching)
+* [Errors and execution lifecycle](#errors-and-execution-lifecycle)
+* [Input / output memory contract](#input--output-memory-contract)
+* [Numeric operation preconditions](#numeric-operation-preconditions)
+* [String-to-integer casts](#string-to-integer-casts)
+* [String/list lengths and ABI](#stringlist-lengths)
+* [Batch compilation](#batch-compilation)
+* [Store callbacks and context reuse](#optimize)
+* [Engine options](#engine-options)
+* [Compiled artifacts](#compiled-artifacts)
+* [Arena allocation](#arena-allocation)
+* [Thread safety](#thread-safety)
+* [Athena DSL guide](athena/README.md)
+* [Built-in function reference](doc/function.md)
+
 # Build
 Environment
 
+  * C++17 compiler
   * llvm 19.1.7
-  * googletest
+  * googletest (required only when `BUILD_TEST=ON`, the default)
   * xsimd-13.2.0 (optional)
 
-First, you need to have <span style="color:red">LLVM 19.1.7</span>; other versions will not work. However, if you can only use other versions, you can modify the `src/jit_core.cc` file (where the LLVM ORC integration lives) to adapt it, and it shouldn't require too many changes.
+LLVM 19.1.7 is the supported version. Put its `llvm-config` on `PATH`, or
+select it explicitly with `-DLLVM_CONFIG=/path/to/llvm-config`. Other LLVM
+versions are not supported without adapting and validating the integration.
 
 You can use the following command to check your version.
 ```bash
@@ -30,6 +66,26 @@ cmake --build cmake-build -j
 The build defaults to `Release` (`-O3 -DNDEBUG`) when `CMAKE_BUILD_TYPE` is
 not specified. Override with `-DCMAKE_BUILD_TYPE=Debug` / `RelWithDebInfo` /
 `MinSizeRel` as needed.
+
+To build just the libraries without GoogleTest:
+
+```bash
+cmake -B cmake-build -DBUILD_TEST=OFF
+cmake --build cmake-build -j
+```
+
+To run the repository tests after building with `BUILD_TEST=ON`:
+
+```bash
+./cmake-build/jitfusion_test
+./cmake-build/athena_test
+```
+
+The repository test binaries are run directly, not registered with CTest.
+The standalone examples below do register CTest tests. Optional benchmarks
+require Google Benchmark and `-DBUILD_BENCHMARK=ON`; use a Release build.
+Generated Athena parser/lexer sources are checked in, so ordinary builds
+do not require Flex or Bison.
 
 ### xsimd
 
@@ -76,17 +132,54 @@ Layout of the install tree:
 │       ├── jitfusionConfig.cmake
 │       ├── jitfusionConfigVersion.cmake
 │       └── jitfusionTargets.cmake
-└── share/doc/jitfusion/           # LICENSE, README.md
+└── share/doc/jitfusion/           # README, Athena guide, function reference, examples
 ```
 
 Downstream `CMakeLists.txt`:
 
 ```cmake
-find_package(jitfusion 1.2 REQUIRED)
+cmake_minimum_required(VERSION 3.10)
+project(my_app LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(jitfusion CONFIG REQUIRED)
+find_program(LLVM_CONFIG llvm-config)
+if(NOT LLVM_CONFIG)
+    message(FATAL_ERROR "Put the matching LLVM installation's llvm-config on PATH")
+endif()
+execute_process(COMMAND ${LLVM_CONFIG} --libdir
+    OUTPUT_VARIABLE LLVM_LIBRARY_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+link_directories("${LLVM_LIBRARY_DIR}")
 add_executable(my_app main.cc)
 target_link_libraries(my_app PRIVATE jitfusion::jitfusion jitfusion::athena)
-# Downstream source uses: #include <jitfusion/exec_engine.h> etc.
+# Source: #include "exec_engine.h" or "athena.h"
 ```
+
+Configure the downstream project with
+`cmake -B out -DCMAKE_PREFIX_PATH=/path/to/install`. Installed targets provide
+the public header paths, the C++17 requirement, and the LLVM header path used
+at build time. The matching LLVM installation must remain available; the
+package does not bundle LLVM. Source-tree consumers using `add_subdirectory`
+link `jitfusion` / `athena` and use the same `"exec_engine.h"` / `"athena.h"`
+includes.
+
+All complete examples can be built as a separate downstream project:
+
+```bash
+cmake -S examples -B examples-out -DCMAKE_PREFIX_PATH=/path/to/install
+cmake --build examples-out -j
+ctest --test-dir examples-out --output-on-failure
+```
+
+Each test requires a zero exit status and checks the complete stdout output,
+ignoring only final line endings.
+
+Expected example outputs are `200` (AST), `10 20 1.5` (batch AST), `42` (Athena expression), `20 0`
+(Athena pipeline), `Ada! 2 3 4` (owned string/list outputs), and `42`
+(save/load); the arena-allocation example prints `1 2 3 4`.
+[examples/CMakeLists.txt](examples/CMakeLists.txt) is the
+complete build configuration. The installed documentation also includes
+these sources under `share/doc/jitfusion/examples`.
 
 Notes:
 
@@ -119,16 +212,36 @@ You can build the athena unit test binary with the following command.
 bazel build //:athena_test
 ```
 
+Build and test all seven examples directly from the source tree; no CMake
+build or installation is required:
+
+```bash
+bazel build //examples/...
+bazel test //examples/... --test_output=errors
+```
+
+Run an individual example or test:
+
+```bash
+bazel run //examples:athena_expression_example
+bazel test //examples:athena_expression_test --test_output=all
+```
+
+Each test checks the executable's exit status and expected output.
+[examples/BUILD.bazel](examples/BUILD.bazel) defines the example targets,
+using the same source files as the CMake examples.
+
 # How to use
-I considered how many types of nodes are needed to represent a function in the execution engine, and I ultimately abstracted it into 13 types of nodes:
+For DSL input, start with the [Athena quick starts](athena/README.md#quick-start).
+The AST API exposes the following node types:
 
     EntryArgumentNode: A node used to obtain the entry argument variables of a function.
 
     ExecContextNode: A node used to obtain the context variables of the execution engine. (Legacy — kept for backward compatibility; new code does not need to construct it explicitly because codegen auto-injects exec_ctx for functions registered via `RegisterReadOnlyCFuncWithExecCtx`.)
 
-    ConstValueNode: Scalar constant node.
+    ConstantValueNode: Scalar constant node.
 
-    ConstListValueNode: List constant node.
+    ConstantListValueNode: List constant node.
 
     UnaryOPNode: Unary operation node.
 
@@ -164,41 +277,142 @@ Typically, the initial node is a data loading node. After a series of operations
 Data can be read by combining an `EntryArgumentNode` with a custom `FunctionNode`. Writing back is typically done via an `OutputNode` paired with a store function registered through `RegisterStoreCFunc` (see the *Optimize* section below). You can refer to `test/entry_argument_node_test.cc` for more details. For example:
 
 ```c++
+#include "exec_engine.h"
+#include <cstdint>
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+
 using namespace jitfusion;
-int32_t LoadValue(void* data, uint32_t i) { return reinterpret_cast<int32_t*>(data)[i]; }
+
+int32_t LoadValue(void* data, int32_t index) {
+  return static_cast<int32_t*>(data)[index];
+}
 
 int main() {
-  std::unique_ptr<FunctionRegistry> func_registry;
-  FunctionRegistryFactory::CreateFunctionRegistry(&func_registry);
-  FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
-  func_registry->RegisterReadOnlyCFunc(sign,  reinterpret_cast<void*>(LoadValue));
-
-  auto args_node = std::unique_ptr<ExecNode>(new EntryArgumentNode);
-  auto index_node = std::unique_ptr<ExecNode>(new ConstantValueNode(1));
-  std::vector<std::unique_ptr<ExecNode>> load_func_args;
-  load_func_args.emplace_back(std::move(args_node));
-  load_func_args.emplace_back(std::move(index_node));
-  auto load_func_node = std::unique_ptr<ExecNode>(new FunctionNode("load", std::move(load_func_args)));
-
-  ExecEngine exec_engine;
-  auto st = exec_engine.Compile(load_func_node, func_registry);
-  if (!st.ok()) {
-    std::cerr << st.ToString() << std::endl;
+  std::unique_ptr<FunctionRegistry> registry;
+  auto status = FunctionRegistryFactory::CreateFunctionRegistry(&registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
     return 1;
   }
+  FunctionSignature signature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
+  status = registry->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(LoadValue));
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+
+  std::vector<std::unique_ptr<ExecNode>> arguments;
+  arguments.emplace_back(std::make_unique<EntryArgumentNode>());
+  arguments.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
+  std::unique_ptr<ExecNode> root = std::make_unique<FunctionNode>("load", std::move(arguments));
+  ExecEngine engine;
+  status = engine.Compile(root, registry);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+
+  std::vector<int32_t> input{100, 200, 300};
   RetType result;
-  std::vector<int32_t> data_list = {100, 200, 300, 400};
-  st = exec_engine.Execute(data_list.data(), &result);
-  if (!st.ok()) {
-    std::cerr << st.ToString() << std::endl;
+  status = engine.Execute(input.data(), &result);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
     return 1;
   }
+  std::cout << std::get<int32_t>(result) << '\n';
 }
 ```
+
+Output: `200`. This complete program is also in
+[examples/exec_engine.cc](examples/exec_engine.cc), built by the example
+CMake project above. `RetType` is a `std::variant`; select the alternative
+matching the expression's return type, or use `std::get_if` / `std::visit`
+when the type is not known in advance. A mismatched `std::get<T>` throws
+`std::bad_variant_access`.
 
 The EntryArgumentNode always returns a pointer value, which is the input parameter passed to the execution engine's `Execute` function. By forwarding this pointer to a custom function, you can read the input under the memory-access contract below. If you want to achieve maximum performance, you can implement the codegen function. You can refer to the implementations in the `src/function` directory for guidance.
 
 The intermediate processes can all be converted into corresponding op nodes, function nodes, condition nodes, etc. Additionally, there are usually multiple execution flows within a single task, and these flows may use the same variables. To achieve maximum optimization, you can have all the store nodes ultimately point to a NoOP node, allowing LLVM to perform the optimization for you.
+
+## Function Registration and Type Matching
+
+Function lookup uses the exact function name and parameter types; the return
+type is obtained from the matching registry entry. There is no C++-style
+implicit argument conversion or overload ranking. Arithmetic promotion is
+separate from function-call matching. For example, Athena
+`GetAt([10, 20], 0)` has an `i32` index and does not match the `u32` / `u64`
+overloads; use `0u64` or `CastU64(index)`. A list's element type must also
+match: `1u8 in [1, 2]` is not an `in(u8, u8list)` call.
+
+`FunctionSignature` must match the C callback's actual parameter types,
+parameter order, and return type. Use the fixed-width C++ integer types,
+`float` / `double`, and the `StringStruct` / `*ListStruct` types from
+`type.h`. Strings and lists cross this boundary by value as `{data, len}`,
+not as `std::string` / `std::vector`. Casting the function address to `void*`
+does not validate the signature. Overloads differing only by return type
+cannot be registered separately.
+
+| Registration | Use |
+| --- | --- |
+| `RegisterReadOnlyCFunc` | Input-loading or value-computing callback |
+| `RegisterReadOnlyCFuncWithExecCtx` | Callback with a trailing physical `void*` context parameter, omitted from the registered DSL signature |
+| `RegisterStoreCFunc` | Output-writing callback; `output_arg_position` is 1-based |
+| `RegisterCommutativeCFunc` / `WithExecCtx` | Read-only computation where swapping the operands is valid |
+| `RegisterLLVMIntrinicFunc` | Custom LLVM IR generation; include `ir_codegen_context.h` for the context |
+
+Check every registration status. An existing name/parameter signature is
+rejected unless `allow_override=true` is passed deliberately. Callbacks must
+remain callable for the compiled engine's lifetime; keep any library
+providing their addresses loaded. Do not let C++ exceptions escape callbacks.
+See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
+
+## Errors and Execution Lifecycle
+
+| Stage | Handling |
+| --- | --- |
+| Registry creation / function registration | Check `Status::ok()` before compiling |
+| Athena parsing / AST validation | Invalid syntax, unknown variables/functions, and type errors return a non-OK `Status`; Athena diagnostics include source line/column |
+| JIT compilation / artifact loading | Check the returned status before calling any `Execute*` method |
+| Execution with a recorded callback/kernel error | `Execute*` returns `RuntimeError` after the current entry returns |
+| Violated unchecked precondition | Undefined or unsupported behavior; no guaranteed error status |
+
+Always inspect `Status::ok()` and use `ToString()` for diagnostics. Do not
+execute an engine before a successful `Compile` / `LoadCompiled`, or after a
+failed recompilation. Do not consume a failed execution's result: a scalar
+or list may contain a placeholder rather than a valid value. Errors recorded
+with `ExecContext::AddError` do not stop the current entry immediately;
+later operations and stores may still run. There is no rollback. Batch
+`ExecuteAll` continues through the remaining entries and aggregates their
+errors; output can be partially written even when the final status is non-OK.
+
+The caller owns input and raw output buffers and keeps them valid throughout
+execution. Arena-backed intermediate data expires at the end of the current
+execution. `RetType` owns its returned strings/lists; store callbacks must
+copy any data they preserve before returning. Contexts are cleared by the
+engine after execution, including recorded errors; use the returned status
+rather than inspecting `context.errors` afterward.
+
+For efficient repeated execution:
+
+```c++
+ExecContext context(4096);
+RetType result;
+for (auto& input : inputs) {
+  auto status = engine.Execute(context, input.data(), &result);
+  if (!status.ok()) {
+    std::cerr << status.ToString() << '\n';
+    return 1;
+  }
+  // Consume the successful result; no manual context.Clear() is needed.
+}
+```
+
+This is a usage fragment; the [pipeline example](examples/athena_pipeline.cc)
+includes a complete context construction and execution call. Give each
+concurrent worker its own context and independent mutable output buffers.
 
 ## Input / Output Memory Contract
 
@@ -249,6 +463,7 @@ expressions.
 | --- | --- |
 | Integer `abs(x)` | The absolute value must be representable in the return type. `abs(i32)` excludes `INT32_MIN` (`-2147483648`), and `abs(i64)` excludes `INT64_MIN` (`-9223372036854775808`). |
 | Signed-integer `Sum` / `GroupSum` | Accumulation uses `i64`. Every partial sum, in input order and separately for each group, must fit in `INT64_MIN..INT64_MAX`; a representable final sum alone is not sufficient. |
+| Integer division / modulo | The divisor must be nonzero. Signed operations also exclude the signed minimum divided by `-1`, using the operation's promoted integer type. Literal-zero validation does not check arbitrary runtime divisors. |
 | Integer `lhs << count` / `lhs >> count` | `0 <= count < N`, where `N` is the bit width of the left operand after integer promotion. `i8`, `u8`, `i16`, and `u16` promote to `i32`, so their counts must be in `0..31`, as for `i32`/`u32`; `i64`/`u64` allow `0..63`. |
 | Floating-point to integer conversion (scalar and list) | Each input value must be finite, and its value after truncation toward zero must be representable in the destination integer type. `NaN`, infinities, and out-of-range truncated values are excluded. |
 
@@ -363,40 +578,41 @@ If you have many small expressions that all operate on the same inputs, you can 
 `BatchExecEngine` is declared in `<jitfusion/batch_exec_engine.h>` and is a sibling of `ExecEngine` — use the plain `ExecEngine` for one expression, `BatchExecEngine` for N >= 1 expressions sharing one JIT.
 
 ```c++
-#include <jitfusion/batch_exec_engine.h>
-
-std::vector<std::unique_ptr<ExecNode>> nodes;
-nodes.emplace_back(MakeExpr1());
-nodes.emplace_back(MakeExpr2());
-nodes.emplace_back(MakeExpr3());
-
-BatchExecEngine exec_engine;
-auto st = exec_engine.Compile(nodes, func_registry);
-
-// Execute a single one by index:
-RetType r0, r1, r2;
-exec_engine.ExecuteAt(0, entry_args, &r0);
-exec_engine.ExecuteAt(1, entry_args, &r1);
-exec_engine.ExecuteAt(2, entry_args, &r2);
-
-// Or execute all of them in one call (results vector is resized automatically):
+BatchExecEngine engine;
+JF_RETURN_NOT_OK(engine.Compile(roots, registry));
+ExecContext context(4096);
+RetType first;
+JF_RETURN_NOT_OK(engine.ExecuteAt(0, context, input.data(), &first));
 std::vector<RetType> results;
-exec_engine.ExecuteAll(entry_args, &results);
-
-// For batch-compiled functions with a void return type,
-// use the overloads that take a `void*` result pointer instead.
+JF_RETURN_NOT_OK(engine.ExecuteAll(context, input.data(), &results));
 ```
+
+This fragment belongs inside a `Status`-returning function after constructing
+the AST roots, registry, and input. The complete
+[examples/batch_exec_engine.cc](examples/batch_exec_engine.cc) builds three
+roots with `i32`, `i32`, and `f64` results and prints `10 20 1.5`.
+`results` is resized automatically. For void-returning roots that use store
+callbacks, select the overload taking a raw `void*` output pointer instead.
 
 Each expression may have its own return type; use `GetReturnType(index)` to introspect, and `GetFunctionCount()` to query how many entries were compiled.
 
+Each root has an independent variable scope; sharing one JIT module does not
+make one root's `RefNode` bindings visible to another. `ExecuteAll` invokes
+entries in root-vector order. Athena Pipeline grouping is a separate layer
+and does [not preserve its input code-string order](athena/README.md#execution-order).
+
 # Optimize
-It is more recommended to use this interface.
+Use the raw-output interface when results should be written through store
+callbacks rather than returned and boxed in `RetType`.
 ```c++
-  // Applicable to more complex scenarios, users need to use an output node and a custom store function to write data,
-  // and it will not return data from the root node. and root node must be the NoOpNode.
+  // For a void-returning root that writes through an OutputNode + store callback.
   Status Execute(void* entry_arguments, void* result);
 ```
-This function does not return data through the root node; instead, the user provides a pointer for writing, which can be obtained through the OutputNode. This function requires that the root node be the NoOpNode.
+This overload is for a void-returning root, typically a `NoOPNode` in its
+default `kDiscard` mode containing store calls. `OutputNode` obtains the
+caller-provided output pointer. It is not interchangeable with the `RetType*`
+overload for value-returning roots. See the complete
+[pipeline example](examples/athena_pipeline.cc).
 
 It is recommended to divide custom functions into two categories: read-only functions and store functions. Read-only functions can either be data loading functions or computation functions that generate an intermediate variable. It is not recommended for computation functions to directly modify parameter variables; instead, they should return the computation result by generating a new variable. In this case, you can set a read-only attribute for your function, as shown in the code below.
 
@@ -407,7 +623,8 @@ uint32_t LoadU32(void* entry_arguments, int32_t index) {
 }
 
 FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kU32);
-EXPECT_TRUE(func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadU32)).ok());
+auto status = func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadU32));
+if (!status.ok()) { /* report status.ToString() and stop */ }
 ```
 
 When registering a store function, specify which parameter receives the `OutputNode` pointer.
@@ -416,13 +633,13 @@ In the example below, `1` selects the first parameter, `output`, of `StoreF32`.
 
 ```c++
 
-int32_t StoreF32(void* output, int32_t index, float value) {
+void StoreF32(void* output, int32_t index, float value) {
   reinterpret_cast<float*>(output)[index] = value;
-  return 0;
 }
 
-FunctionSignature sign("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kI32);
-EXPECT_TRUE(func_registry->RegisterStoreCFunc(sign, reinterpret_cast<void*>(StoreF32), 1).ok());
+FunctionSignature sign("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid);
+auto status = func_registry->RegisterStoreCFunc(sign, reinterpret_cast<void*>(StoreF32), 1);
+if (!status.ok()) { /* report status.ToString() and stop */ }
 ```
 
 If you find that you have significant overhead in memory allocation, you can perform pooling operations on ExecContext and pass it in using the function below during execution. This way, you can avoid repeatedly allocating memory.
@@ -448,6 +665,7 @@ This restriction does **not** apply to string / list results returned through `R
 | `exec_ctx_arena_alloc_min_chunk_size` | `4096` | Minimum chunk size for the per-execution arena created when you call an `Execute*` overload that does **not** take an explicit `ExecContext`. Ignored for the `ExecContext&` overloads (the caller owns the arena). |
 | `dump_ir` | `false` | When `true`, the fully optimized LLVM IR text is captured during `Compile` and made available via `GetIRCode()`. Useful for debugging; avoid enabling in production because serializing a large Module to text is expensive. |
 | `fp_math_mode` | `FPMathMode::kStrict` | Floating-point contraction policy for JIT-generated code. `kStrict` disables implicit multiply-add fusion that changes rounding; `kFast` allows fusion where profitable. Neither mode changes precompiled C functions or list kernels. |
+| `enable_save_compiled` | `false` | Capture and retain compiled object bytes so `SaveCompiled` can serialize them. Set before compilation; incurs extra memory/copying cost. |
 
 Example:
 
@@ -496,6 +714,51 @@ executes the saved machine code and restores
 its recorded mode; a constructor option or the new default does not alter
 that code. Recompile and save the expression again to apply a different mode.
 
+## Compiled Artifacts
+
+`ExecEngine` and `BatchExecEngine` can save compiled machine code and reload
+it without repeating AST compilation and optimization. Athena's public
+wrappers do not expose `SaveCompiled` / `LoadCompiled`.
+
+The complete [save/load example](examples/save_load.cc) prints `42`. It
+destroys the producer engine, creates a new registry with the same custom
+function signature, loads the saved bytes, and executes the consumer.
+The essential API sequence is:
+
+```c++
+ExecEngineOption option;
+option.enable_save_compiled = true;
+ExecEngine producer(option);
+JF_RETURN_NOT_OK(producer.Compile(root, registry));
+std::string bytes;
+JF_RETURN_NOT_OK(producer.SaveCompiled(&bytes));
+
+ExecEngine consumer;
+JF_RETURN_NOT_OK(consumer.LoadCompiled(bytes, new_registry));
+RetType result;
+JF_RETURN_NOT_OK(consumer.Execute(nullptr, &result));
+```
+
+This fragment belongs inside a `Status`-returning function. `bytes` is binary
+data, not text; preserve its exact size when storing it. `new_registry` must
+register all referenced C callbacks with the original names, parameter and
+return types, context injection, and ABI; their addresses may differ. Custom
+IR-generation callbacks are not rerun when loading machine code.
+
+Artifacts use format version 3 and the 64-bit string/list/index ABI. The
+engine mode, LLVM version, target triple, and CPU are checked on load.
+Single and batch artifacts are not interchangeable. Leave
+`LoadCompiledOptions` compatibility checks enabled unless you have validated
+the hosts' compatibility; disabling a check can lead to illegal instructions
+or silent wrong results. Never load artifacts from an untrusted source: they
+contain executable machine code.
+
+`GetIRCode()` is available only after compiling with `dump_ir=true`; it is
+empty after loading. An engine loaded through `LoadCompiled` cannot resave
+the object bytes. Compilation capture is disabled by default, and changing
+options afterward cannot retroactively capture an existing compilation.
+The loaded code retains its saved floating-point policy.
+
 # Thread safety
 
 The library is designed around a "compile once, execute from many threads" pattern.
@@ -506,52 +769,43 @@ The library is designed around a "compile once, execute from many threads" patte
 * The `Execute*` overloads that do not take an explicit `ExecContext` internally construct a fresh one on every call. They remain thread-safe but pay per-call allocation cost; prefer the `ExecContext&` overloads on hot paths.
 
 Recommended pattern for parallel execution: one shared `ExecEngine` plus one `ExecContext` per worker thread.
+Keep mutable output buffers independent, or synchronize their access.
+Application callbacks are also responsible for their own shared state.
+Do not destroy the engine or unload callback libraries during execution.
 
-# Attention
-1. If you need to allocate memory that you cannot manage yourself and require the execution engine to manage it for you, register your C function with `RegisterReadOnlyCFuncWithExecCtx`. The function should accept a trailing `void* ctx` parameter (which is the `ExecContext` pointer); the AST does **not** pass it explicitly — codegen automatically forwards the per-execution context. The `ExecContext` carries an arena, so memory allocated through `exec_ctx->arena` is freed automatically when execution ends.
+## Arena Allocation
 
-For example:
+Use `RegisterReadOnlyCFuncWithExecCtx` for value-producing callbacks that
+need temporary storage. The registered signature omits the final context
+argument, but the physical C callback accepts `void* context` as its last
+parameter. Codegen injects the current `ExecContext`; no `ExecContextNode`
+is needed in the AST or DSL call.
+
+[examples/arena_list.cc](examples/arena_list.cc) is a complete program that
+allocates four `uint32_t` values in the execution arena, registers a zero-arg
+`create_list` function, and returns an owning vector through `RetType`.
+It prints `1 2 3 4` after execution and arena cleanup. Its callback is:
 
 ```c++
-using namespace jitfusion;
-U32ListStruct CreateU32List(void* ctx) {
-  auto* exec_ctx = reinterpret_cast<ExecContext*>(ctx);
-  U32ListStruct u32_list;
-  u32_list.data = reinterpret_cast<uint32_t*>(exec_ctx->arena.Allocate(sizeof(uint32_t) * 4));
-  u32_list.data[0] = 1;
-  u32_list.data[1] = 2;
-  u32_list.data[2] = 3;
-  u32_list.data[3] = 4;
-  u32_list.len = 4;
-  return u32_list;
-}
-
-int main() {
-  std::unique_ptr<FunctionRegistry> func_registry;
-  FunctionRegistryFactory::CreateFunctionRegistry(&func_registry);
-  // User-visible signature has no trailing kPtr; the trailing exec_ctx is
-  // injected by codegen at every call site.
-  FunctionSignature sign("create_u32_list", {}, ValueType::kU32List);
-  func_registry->RegisterReadOnlyCFuncWithExecCtx(sign, reinterpret_cast<void*>(CreateU32List));
-
-  // No ExecContextNode in the AST — codegen wires exec_ctx through.
-  auto create_func_node = std::unique_ptr<ExecNode>(
-      new FunctionNode("create_u32_list", std::vector<std::unique_ptr<ExecNode>>{}));
-
-  ExecEngine exec_engine;
-  auto st = exec_engine.Compile(create_func_node, func_registry);
-  if (!st.ok()) {
-    std::cerr << st.ToString() << std::endl;
-    return 1;
+U32ListStruct CreateU32List(void* context) {
+  auto* exec_context = static_cast<ExecContext*>(context);
+  auto* data = reinterpret_cast<uint32_t*>(exec_context->arena.Allocate(sizeof(uint32_t) * 4));
+  if (data == nullptr) {
+    exec_context->AddError("failed to allocate example list");
+    return {nullptr, 0};
   }
-  RetType result;
-  st = exec_engine.Execute(nullptr, &result);
-  if (!st.ok()) {
-    std::cerr << st.ToString() << std::endl;
-    return 1;
+  for (uint32_t i = 0; i < 4; ++i) {
+    data[i] = i + 1;
   }
+  return {data, 4};
 }
 ```
+
+The example's null check does not establish general allocation-failure
+recovery for built-in kernels; their size and allocation preconditions
+still apply. `Arena::Allocate(0)` returns nullptr for an empty buffer.
+Store callbacks must copy arena-backed data before returning, as shown in
+[the string/list example](examples/string_list.cc).
 
 # Supported functions
 
