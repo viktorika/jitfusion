@@ -38,6 +38,7 @@ codegen callback, not a DSL function body.
 Environment
 
   * C++17 compiler
+  * CMake 3.20 or newer for the CMake commands below
   * llvm 19.1.7
   * googletest (required only when `BUILD_TEST=ON`, the default)
   * xsimd-13.2.0 (optional)
@@ -138,7 +139,7 @@ Layout of the install tree:
 Downstream `CMakeLists.txt`:
 
 ```cmake
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.20)
 project(my_app LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -172,7 +173,8 @@ ctest --test-dir examples-out --output-on-failure
 ```
 
 Each test requires a zero exit status and checks the complete stdout output,
-ignoring only final line endings.
+ignoring only final line endings. The `ctest --test-dir` option requires
+CMake 3.20 or newer.
 
 Expected example outputs are `200` (AST), `10 20 1.5` (batch AST), `42` (Athena expression), `20 0`
 (Athena pipeline), `Ada! 2 3 4` (owned string/list outputs), and `42`
@@ -381,7 +383,9 @@ See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
 
 Always inspect `Status::ok()` and use `ToString()` for diagnostics. Do not
 execute an engine before a successful `Compile` / `LoadCompiled`, or after a
-failed recompilation. Do not consume a failed execution's result: a scalar
+failed recompilation. A failed `LoadCompiled` leaves the engine unchanged:
+previously compiled or loaded code remains usable, but a fresh engine still
+has no executable code. Do not consume a failed execution's result: a scalar
 or list may contain a placeholder rather than a valid value. Errors recorded
 with `ExecContext::AddError` do not stop the current entry immediately;
 later operations and stores may still run. There is no rollback. Batch
@@ -575,7 +579,9 @@ with the old 32-bit length, group-ID, or position-index ABI are rejected and mus
 
 If you have many small expressions that all operate on the same inputs, you can compile them together into a single LLVM module with `BatchExecEngine`. All functions share the same JIT engine, so they use fewer memory pages and are slightly faster to initialize overall than compiling each expression in its own `ExecEngine`.
 
-`BatchExecEngine` is declared in `<jitfusion/batch_exec_engine.h>` and is a sibling of `ExecEngine` — use the plain `ExecEngine` for one expression, `BatchExecEngine` for N >= 1 expressions sharing one JIT.
+`BatchExecEngine` is declared in `"batch_exec_engine.h"` and is a sibling of
+`ExecEngine`; use the plain `ExecEngine` for one expression and
+`BatchExecEngine` for N >= 1 expressions sharing one JIT.
 
 ```c++
 BatchExecEngine engine;
@@ -745,6 +751,19 @@ register all referenced C callbacks with the original names, parameter and
 return types, context injection, and ABI; their addresses may differ. Custom
 IR-generation callbacks are not rerun when loading machine code.
 
+On success, `SaveCompiled(&bytes)` replaces the string with exactly one
+artifact, even when it already contains data. Repeated saves do not append
+artifacts. On a non-OK status, the output string is unchanged.
+
+`LoadCompiled` links the replacement in a temporary JIT and installs it only
+on success. A non-OK status leaves the previous code, batch entries and
+return types, IR, options, and captured object bytes unchanged. You may
+continue using previously compiled or loaded code, or retry with a valid
+artifact and registry. Failure on a fresh engine does not make it executable.
+This failure guarantee does not apply to `Compile`; do not execute after a
+failed recompilation. Replacement temporarily requires memory for both JITs,
+but adds no checks to the execution path.
+
 Artifacts use format version 3 and the 64-bit string/list/index ABI. The
 engine mode, LLVM version, target triple, and CPU are checked on load.
 Single and batch artifacts are not interchangeable. Leave
@@ -754,17 +773,20 @@ or silent wrong results. Never load artifacts from an untrusted source: they
 contain executable machine code.
 
 `GetIRCode()` is available only after compiling with `dump_ir=true`; it is
-empty after loading. An engine loaded through `LoadCompiled` cannot resave
-the object bytes. Compilation capture is disabled by default, and changing
-options afterward cannot retroactively capture an existing compilation.
-The loaded code retains its saved floating-point policy.
+empty after a successful load. Its `std::string_view` borrows engine-owned
+storage. Copy it to `std::string` before recompilation, successful loading,
+or engine destruction if the text must outlive that state. A failed load
+preserves the old IR and its view. An engine loaded through `LoadCompiled`
+cannot resave the object bytes. Compilation capture is disabled by default,
+and changing options afterward cannot retroactively capture an existing
+compilation. The loaded code retains its saved floating-point policy.
 
 # Thread safety
 
 The library is designed around a "compile once, execute from many threads" pattern.
 
-* `Compile()` is **not** thread-safe. Call it from exactly one thread and finish it before any `Execute*` call. The same applies to `BatchExecEngine::Compile()`.
-* After a successful compile, the `Execute*` / `ExecuteAt*` / `ExecuteAll*` overloads are safe to invoke concurrently from multiple threads on the same engine instance — as long as each thread supplies its own `ExecContext`.
+* `Compile()` and `LoadCompiled()` are **not** thread-safe. Neither may run concurrently with any other method on the same engine. Finish compilation or loading before starting execution, and stop all users before replacing the code. This applies to both engine classes; Athena exposes only `Compile`.
+* After a successful compile or load, the `Execute*` / `ExecuteAt*` / `ExecuteAll*` overloads are safe to invoke concurrently from multiple threads on the same engine instance, as long as each thread supplies its own `ExecContext`.
 * A single `ExecContext` must **never** be shared across threads.
 * The `Execute*` overloads that do not take an explicit `ExecContext` internally construct a fresh one on every call. They remain thread-safe but pay per-call allocation cost; prefer the `ExecContext&` overloads on hot paths.
 

@@ -2,11 +2,10 @@
  * @Author: victorika
  * @Date: 2025-01-15 10:59:33
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 17:07:36
+ * @Last Modified time: 2026-12-11 14:25:01
  */
 #include "exec_engine.h"
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -112,7 +111,10 @@ Status ExecEngine::SaveCompiled(std::string* out) const {
   header.mode = ArtifactMode::kSingle;
   header.fp_math_mode = option.fp_math_mode;
   header.per_entry_ret_types = {ret_type_};
-  return SerializeArtifact(header, obj, out);
+  std::string bytes;
+  JF_RETURN_NOT_OK(SerializeArtifact(header, obj, &bytes));
+  out->swap(bytes);
+  return Status::OK();
 }
 
 Status ExecEngine::LoadCompiled(std::string_view bytes, const std::unique_ptr<FunctionRegistry>& func_registry,
@@ -124,18 +126,16 @@ Status ExecEngine::LoadCompiled(std::string_view bytes, const std::unique_ptr<Fu
   JF_RETURN_NOT_OK(CheckHostCompatibility(header, opts, LLVM_VERSION_STRING, llvm::sys::getProcessTriple(),
                                           llvm::sys::getHostCPUName().str(), ArtifactMode::kSingle));
 
-  // Rebuild a JitCore that reflects the FP mode actually baked into the
-  // artifact (FP mode affects codegen flags, but the object bytes are
-  // already codegen'd — we only need the LLJIT to match so that any
-  // linker flags stay consistent).
+  // Keep the current code usable until the replacement is fully linked.
   ExecEngineOption new_opt = core_->GetOption();
   new_opt.fp_math_mode = header.fp_math_mode;
-  core_ = std::make_unique<JitCore>(new_opt);
+  auto new_core = std::make_unique<JitCore>(new_opt);
 
   std::vector<std::string> symbol_names{kEntryFunctionName};
   std::vector<char*> func_ptrs;
-  JF_RETURN_NOT_OK(core_->LoadObject(obj_view, symbol_names, func_registry, &func_ptrs));
+  JF_RETURN_NOT_OK(new_core->LoadObject(obj_view, symbol_names, func_registry, &func_ptrs));
 
+  core_ = std::move(new_core);
   entry_func_ptr_ = func_ptrs[0];
   // DeserializeArtifact guarantees per_entry_ret_types is non-empty
   // (num_entries >= 1, and single-mode blobs specifically have exactly

@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 18:53:49
+ * @Last Modified time: 2026-12-11 14:24:36
  */
 #include <limits>
 
@@ -18,6 +18,48 @@ using athena::ValueType;
 using test::LoadF64List;
 using test::LoadI32List;
 using test::LoadStringList;
+
+namespace {
+
+void CheckDocumentedListExample(const std::string& code, const RetType& expected) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  const auto status = expression.Compile(code, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_EQ(result, expected);
+}
+
+}  // namespace
+
+TEST(ListFunctionTest, DocumentedGroupingExample) {
+  const std::string setup = R"(
+    keys = ["a", "b", "a"];
+    values = [10, 20, 30];
+    ids = GroupIndex(keys);
+    unique_keys = GroupKeys(keys, ids);
+    totals = GroupSum(values, ids);
+  )";
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "ids;", std::vector<uint64_t>{0, 1, 0}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "unique_keys;", std::vector<std::string>{"a", "b"}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "totals;", std::vector<int64_t>{40, 20}));
+}
+
+TEST(ListFunctionTest, DocumentedBitmapExample) {
+  const std::string setup = R"(
+    values = [10, 20, 30];
+    bitmap = GenLargeBitmap(values, 15);
+    selected = FilterByBitmap(values, bitmap);
+  )";
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "bitmap;", std::vector<uint8_t>{6}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "selected;", std::vector<int32_t>{20, 30}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample(setup + "IfByBitmap(bitmap, values, 0);", std::vector<int32_t>{0, 20, 30}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("FilterByBitmap([10, 20, 30], [5u8]);", std::vector<int32_t>{10, 30}));
+}
 
 TEST(ListFunctionTest, Test1) {
   AthenaExpression athena;

@@ -93,6 +93,7 @@ class AthenaExpression {
     return engine_.Execute(exec_ctx, entry_arguments, result);
   }
 
+  // Borrowed view owned by this engine; copy it before recompilation or destruction.
   [[nodiscard]] std::string_view GetIRCode() const { return engine_.GetIRCode(); }
 
  private:
@@ -150,6 +151,7 @@ class AthenaPipeline {
     return engine_.ExecuteAll(exec_ctx, entry_arguments, result);
   }
 
+  // Borrowed view owned by this engine; copy it before recompilation or destruction.
   [[nodiscard]] std::string_view GetIRCode() const { return engine_.GetIRCode(); }
 
  private:

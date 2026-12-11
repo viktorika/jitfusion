@@ -639,6 +639,10 @@ Athena and compiling, then call `GetIRCode()`. It is empty by default. Both
 Athena classes accept the engine options, including floating-point mode,
 but do not expose the engine's save/load API.
 
+`GetIRCode()` returns a borrowed `std::string_view` owned by Athena's engine.
+Copy it to `std::string` before recompilation or engine destruction if the
+text must be retained. Do not inspect IR while another thread is compiling.
+
 For more details, refer to the tests in `athena/test/` and the
 [thread-safety contract](../README.md#thread-safety).
 
