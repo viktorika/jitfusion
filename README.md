@@ -171,6 +171,9 @@ cmake --build examples-out -j
 ctest --test-dir examples-out --output-on-failure
 ```
 
+Each test requires a zero exit status and checks the complete stdout output,
+ignoring only final line endings.
+
 Expected example outputs are `200` (AST), `10 20 1.5` (batch AST), `42` (Athena expression), `20 0`
 (Athena pipeline), `Ada! 2 3 4` (owned string/list outputs), and `42`
 (save/load); the arena-allocation example prints `1 2 3 4`.

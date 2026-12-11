@@ -120,6 +120,23 @@ jobs:
       - name: Run Athena Tests
         run: ./build/athena_test
 
+      - name: Install JitFusion for Examples
+        run: cmake --install build --prefix "${{ runner.temp }}/jitfusion-install"
+
+      - name: Configure Examples
+        run: |
+          cmake -S examples -B examples-out \
+            -DCMAKE_PREFIX_PATH="${{ runner.temp }}/jitfusion-install" \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+
+      - name: Build Examples
+        run: cmake --build examples-out -j$(nproc)
+
+      - name: Run Example Tests
+        run: ctest --test-dir examples-out --output-on-failure
+
   sanitizer:
     runs-on: ubuntu-22.04
     strategy:
@@ -390,7 +407,7 @@ jobs:
           sudo chmod +x /usr/local/bin/bazel
 
       - name: Bazel Build and Test
-        run: bazel test //:jitfusion_test //:athena_test
+        run: bazel test //:jitfusion_test //:athena_test //examples/... --test_output=errors
 
   coverage:
     runs-on: ubuntu-22.04

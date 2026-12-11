@@ -17,6 +17,14 @@ if(NOT LLVM_CONFIG_RESULT EQUAL 0)
 endif()
 link_directories("${LLVM_LIBRARY_DIR}")
 
+set(expected_exec_engine "200")
+set(expected_batch_exec_engine "10 20 1.5")
+set(expected_athena_expression "42")
+set(expected_athena_pipeline "20 0")
+set(expected_string_list "Ada! 2 3 4")
+set(expected_arena_list "1 2 3 4")
+set(expected_save_load "42")
+
 enable_testing()
 foreach(example exec_engine batch_exec_engine athena_expression athena_pipeline string_list arena_list save_load)
     add_executable(${example}_example ${example}.cc)
@@ -26,12 +34,9 @@ foreach(example exec_engine batch_exec_engine athena_expression athena_pipeline 
     else()
         target_link_libraries(${example}_example PRIVATE jitfusion::athena)
     endif()
-    add_test(NAME ${example} COMMAND ${example}_example)
+    add_test(NAME ${example}
+        COMMAND "${CMAKE_COMMAND}"
+            "-DEXECUTABLE=$<TARGET_FILE:${example}_example>"
+            "-DEXPECTED_OUTPUT=${expected_${example}}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_output.cmake")
 endforeach()
-set_tests_properties(exec_engine PROPERTIES PASS_REGULAR_EXPRESSION "200")
-set_tests_properties(batch_exec_engine PROPERTIES PASS_REGULAR_EXPRESSION "10 20 1.5")
-set_tests_properties(athena_expression PROPERTIES PASS_REGULAR_EXPRESSION "42")
-set_tests_properties(athena_pipeline PROPERTIES PASS_REGULAR_EXPRESSION "20 0")
-set_tests_properties(string_list PROPERTIES PASS_REGULAR_EXPRESSION "Ada! 2 3 4")
-set_tests_properties(arena_list PROPERTIES PASS_REGULAR_EXPRESSION "1 2 3 4")
-set_tests_properties(save_load PROPERTIES PASS_REGULAR_EXPRESSION "42")
