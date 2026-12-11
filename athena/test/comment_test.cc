@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:39:08
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 11:04:39
+ * @Last Modified time: 2026-12-11 11:15:48
  */
 #include <athena.h>
 #include "gtest/gtest.h"
@@ -108,22 +108,23 @@ TEST(CommentTest, StringLiteralIsNotComment) {
 TEST(CommentTest, StringLiteralsPreserveUnterminatedBlockCommentMarkers) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
-  const struct {
+  struct CodeExpectationCase {
     const char* code;
     const char* expected;
-  } cases[] = {
-      {R"dsl(r = "/*";)dsl", "/*"},
-      {R"dsl(r = "a /* b";)dsl", "a /* b"},
-      {R"dsl(r = '/*';)dsl", "/*"},
-      {R"dsl(r = 'a /* b';)dsl", "a /* b"},
-      {R"dsl(r = "a \" /* b";)dsl", "a \" /* b"},
-      {R"dsl(r = R"(/*)";)dsl", "/*"},
-      {R"dsl(r = R"tag(a /* b)tag";)dsl", "a /* b"},
-      {R"dsl(r = R"(a
+  };
+  std::array<CodeExpectationCase, 10> cases = {
+      CodeExpectationCase{R"dsl(r = "/*";)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = "a /* b";)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = '/*';)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = 'a /* b';)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = "a \" /* b";)dsl", "a \" /* b"},
+      CodeExpectationCase{R"dsl(r = R"(/*)";)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = R"tag(a /* b)tag";)dsl", "a /* b"},
+      CodeExpectationCase{R"dsl(r = R"(a
 /* b)";)dsl",
-       "a\n/* b"},
-      {R"dsl(r = "/*"; // /*)dsl", "/*"},
-      {R"dsl(r = "/*"; /* closed */)dsl", "/*"},
+                          "a\n/* b"},
+      CodeExpectationCase{R"dsl(r = "/*"; // /*)dsl", "/*"},
+      CodeExpectationCase{R"dsl(r = "/*"; /* closed */)dsl", "/*"},
   };
   for (const auto& test : cases) {
     SCOPED_TRACE(test.code);
@@ -174,17 +175,18 @@ TEST(CommentTest, OnlyCommentFails) {
 TEST(CommentTest, UnterminatedBlockCommentReportsOpeningLocation) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
-  const struct {
+  struct CodeLocationCase {
     const char* code;
     const char* location;
-  } cases[] = {
-      {"/*", "line 1, column 1"},
-      {"r = 42; /*", "line 1, column 9"},
-      {"r = 1 /* unfinished", "line 1, column 7"},
-      {"r = 42; /***", "line 1, column 9"},
-      {"r = 42;\n  /* unfinished\ncomment", "line 2, column 3"},
-      {"r = 42; /* ok */ /* unfinished", "line 1, column 18"},
-      {"/* closed\ncomment */\nr = 42; /*", "line 3, column 9"},
+  };
+  std::array<CodeLocationCase, 7> cases = {
+      CodeLocationCase{"/*", "line 1, column 1"},
+      CodeLocationCase{"r = 42; /*", "line 1, column 9"},
+      CodeLocationCase{"r = 1 /* unfinished", "line 1, column 7"},
+      CodeLocationCase{"r = 42; /***", "line 1, column 9"},
+      CodeLocationCase{"r = 42;\n  /* unfinished\ncomment", "line 2, column 3"},
+      CodeLocationCase{"r = 42; /* ok */ /* unfinished", "line 1, column 18"},
+      CodeLocationCase{"/* closed\ncomment */\nr = 42; /*", "line 3, column 9"},
   };
   for (const auto& test : cases) {
     SCOPED_TRACE(test.code);
