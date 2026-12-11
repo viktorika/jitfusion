@@ -240,8 +240,15 @@ raw_delimiter [-a-zA-Z0-9_{}\[\]#<>%:;.?*+/^&|~!=,\"']{0,16}
 
 "//"[^\n]*                    loc.step ();
 "/*"([^*]|\*+[^*/])*\*+"/"   {
-                                for (int i = 0; i < yyleng; ++i) {
-                                  if (yytext[i] == '\n') loc.lines(1);
+                                size_t last_line_begin = 0;
+                                for (size_t i = 0; i < yyleng; ++i) {
+                                  if (yytext[i] == '\n') {
+                                    loc.lines(1);
+                                    last_line_begin = i + 1;
+                                  }
+                                }
+                                if (last_line_begin != 0) {
+                                  loc.columns(yyleng - last_line_begin);
                                 }
                                 loc.step();
                               }
@@ -358,8 +365,10 @@ R\"        throw athena::Parser::syntax_error(loc, "invalid raw string delimiter
 %%
 
 jitfusion::Status athena::ProgramAstBuilder::Scan(const std::string &code) {
-  yyscan_t scanner;
-  yylex_init(&scanner);
+  yyscan_t scanner = nullptr;
+  if (yylex_init(&scanner) != 0) {
+    return jitfusion::Status::RuntimeError("failed to initialize lexer");
+  }
   auto *buffer = yy_scan_bytes(code.data(), code.size(), scanner);
   athena::Parser parser(scanner, *this);
   int res = parser();
