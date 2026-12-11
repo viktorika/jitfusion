@@ -366,7 +366,10 @@ cannot be registered separately.
 | `RegisterLLVMIntrinicFunc` | Custom LLVM IR generation; include `ir_codegen_context.h` for the context |
 
 Check every registration status. An existing name/parameter signature is
-rejected unless `allow_override=true` is passed deliberately. Callbacks must
+rejected unless `allow_override=true` is passed deliberately. An override
+replaces the callback, attributes, and return type. A duplicate-signature
+error from a `WithExecCtx` registration leaves both the natural and
+explicit-context signatures unchanged. Callbacks must
 remain callable for the compiled engine's lifetime; keep any library
 providing their addresses loaded. Do not let C++ exceptions escape callbacks.
 See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
@@ -635,6 +638,7 @@ if (!status.ok()) { /* report status.ToString() and stop */ }
 
 When registering a store function, specify which parameter receives the `OutputNode` pointer.
 The third parameter of `RegisterStoreCFunc`, `output_arg_position`, is a **1-based** position in the registered C function's signature, not in the JIT entry function's signature. Valid positions range from `1` to the number of parameters; `0` is invalid.
+The selected parameter must have type `ValueType::kPtr`; invalid positions or non-pointer parameters return `InvalidArgument` during registration.
 In the example below, `1` selects the first parameter, `output`, of `StoreF32`.
 
 ```c++

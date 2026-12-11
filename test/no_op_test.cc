@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2025-01-24 10:40:25
- * @Last Modified by: viktorika
- * @Last Modified time: 2025-01-30 22:05:47
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-11 15:08:14
  */
 #include <cstdint>
 #include <memory>
@@ -117,3 +117,29 @@ TEST(NoOPTest, RejectsIsolatedValueReturningSequence) {
   ASSERT_FALSE(status.ok());
   EXPECT_NE(status.ToString().find("isolated sequence cannot return a value"), std::string::npos);
 }
+
+namespace {
+
+void CheckMismatchedMetadata(size_t metadata_count) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{42}));
+  std::unique_ptr<ExecNode> root = std::make_unique<NoOPNode>(std::vector<VarInfo>(metadata_count), std::move(args));
+  EXPECT_NE(root->ToString().find("42"), std::string::npos);
+  ExecEngine engine;
+  auto status = engine.Compile(root, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("variable metadata count must match child count"), std::string::npos);
+
+  auto clone = root->Clone();
+  status = engine.Compile(clone, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("variable metadata count must match child count"), std::string::npos);
+}
+
+}  // namespace
+
+TEST(NoOPTest, RejectsMissingVariableMetadata) { CheckMismatchedMetadata(0); }
+
+TEST(NoOPTest, RejectsExtraVariableMetadata) { CheckMismatchedMetadata(2); }

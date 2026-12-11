@@ -8,13 +8,24 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
+#include "exec_options.h"
 #include "gtest/gtest.h"
 
 namespace jitfusion {
 
 namespace {
+
+static_assert(!std::is_copy_constructible_v<Arena>);
+static_assert(!std::is_copy_assignable_v<Arena>);
+static_assert(!std::is_move_constructible_v<Arena>);
+static_assert(!std::is_move_assignable_v<Arena>);
+static_assert(!std::is_copy_constructible_v<ExecContext>);
+static_assert(!std::is_copy_assignable_v<ExecContext>);
+static_assert(!std::is_move_constructible_v<ExecContext>);
+static_assert(!std::is_move_assignable_v<ExecContext>);
 
 bool IsAligned(const void* p, std::size_t alignment) {
   return (reinterpret_cast<std::uintptr_t>(p) & (alignment - 1)) == 0;

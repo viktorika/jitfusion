@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-15 14:26:36
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 15:25:23
+ * @Last Modified time: 2026-12-11 14:56:30
  */
 #include "function_registry.h"
 #include <type_traits>
@@ -113,11 +113,21 @@ Status FunctionRegistry::RegisterFunc(const FunctionSignature& func_sign, Functi
   if (FunctionType::kCFunc == func_struct.func_type && nullptr == func_struct.c_func_ptr) {
     return Status::InvalidArgument("c function must supply the c function address");
   }
+  if (allow_override) {
+    signature2funcstruct_.erase(func_sign);
+  }
+  if (!signature2funcstruct_.emplace(func_sign, std::move(func_struct)).second) {
+    return Status::InvalidArgument("function ", func_sign.ToString(),
+                                   " is already registered; pass allow_override=true to overwrite");
+  }
+  return Status::OK();
+}
+
+Status FunctionRegistry::CheckRegistrationConflict(const FunctionSignature& func_sign, bool allow_override) const {
   if (!allow_override && signature2funcstruct_.find(func_sign) != signature2funcstruct_.end()) {
     return Status::InvalidArgument("function ", func_sign.ToString(),
                                    " is already registered; pass allow_override=true to overwrite");
   }
-  signature2funcstruct_[func_sign] = std::move(func_struct);
   return Status::OK();
 }
 
@@ -146,31 +156,30 @@ Status FunctionRegistry::RegisterReadOnlyCFunc(const FunctionSignature& func_sig
 
 Status FunctionRegistry::RegisterReadOnlyCFuncWithExecCtx(const FunctionSignature& func_sign, void* c_func_ptr,
                                                           bool allow_override) {
-  if (nullptr == c_func_ptr) {
+  FunctionStructure func_struct;
+  func_struct.func_type = FunctionType::kCFunc;
+  func_struct.c_func_ptr = c_func_ptr;
+  func_struct.func_attr_setter = ReadOnlyFunctionAttributeSetter;
+  return RegisterCFuncWithExecCtx(func_sign, std::move(func_struct), allow_override);
+}
+
+Status FunctionRegistry::RegisterCFuncWithExecCtx(const FunctionSignature& func_sign, FunctionStructure func_struct,
+                                                  bool allow_override) {
+  if (nullptr == func_struct.c_func_ptr) {
     return Status::InvalidArgument("c_func_ptr is nullptr");
   }
-  // Modern user-visible signature: no trailing kPtr; codegen auto-injects
-  // exec_ctx when emitting the call so the C ABI (N+1 args) is preserved.
-  {
-    FunctionStructure func_struct;
-    func_struct.func_type = FunctionType::kCFunc;
-    func_struct.c_func_ptr = c_func_ptr;
-    func_struct.func_attr_setter = ReadOnlyFunctionAttributeSetter;
-    func_struct.needs_exec_ctx = true;
-    JF_RETURN_NOT_OK(RegisterFunc(func_sign, std::move(func_struct), allow_override));
-  }
-  // Legacy compatibility signature: with trailing kPtr; behaves exactly
-  // like the old RegisterReadOnlyCFunc registration. Existing callers
-  // (AST builders that still create an ExecContextNode tail arg, or
-  // athena DSL code using `EXEC_CTX`) keep working unchanged.
+  // Keep an explicit-context alias for existing AST and DSL callers.
   std::vector<ValueType> legacy_params = func_sign.GetParamTypes();
   legacy_params.emplace_back(ValueType::kPtr);
   FunctionSignature legacy_sign(func_sign.GetName(), std::move(legacy_params), func_sign.GetRetType());
-  FunctionStructure legacy_struct;
-  legacy_struct.func_type = FunctionType::kCFunc;
-  legacy_struct.c_func_ptr = c_func_ptr;
-  legacy_struct.func_attr_setter = ReadOnlyFunctionAttributeSetter;
+
+  // Check both signatures before committing either registration.
+  JF_RETURN_NOT_OK(CheckRegistrationConflict(func_sign, allow_override));
+  JF_RETURN_NOT_OK(CheckRegistrationConflict(legacy_sign, allow_override));
+  func_struct.needs_exec_ctx = true;
+  auto legacy_struct = func_struct;
   legacy_struct.needs_exec_ctx = false;
+  JF_RETURN_NOT_OK(RegisterFunc(func_sign, std::move(func_struct), allow_override));
   return RegisterFunc(legacy_sign, std::move(legacy_struct), allow_override);
 }
 
@@ -178,6 +187,15 @@ Status FunctionRegistry::RegisterStoreCFunc(const FunctionSignature& func_sign, 
                                             uint32_t output_arg_position, bool allow_override) {
   if (nullptr == c_func_ptr) {
     return Status::InvalidArgument("c_func_ptr is nullptr");
+  }
+  const auto& param_types = func_sign.GetParamTypes();
+  if (output_arg_position == 0 || output_arg_position > param_types.size()) {
+    return Status::InvalidArgument("output_arg_position must be in [1, ", param_types.size(), "] for function ",
+                                   func_sign.ToString());
+  }
+  if (param_types[output_arg_position - 1] != ValueType::kPtr) {
+    return Status::InvalidArgument("output_arg_position must identify a pointer parameter in function ",
+                                   func_sign.ToString());
   }
   FunctionStructure func_struct;
   func_struct.func_type = FunctionType::kCFunc;
@@ -200,30 +218,11 @@ Status FunctionRegistry::RegisterCommutativeCFunc(const FunctionSignature& func_
 
 Status FunctionRegistry::RegisterCommutativeCFuncWithExecCtx(const FunctionSignature& func_sign, void* c_func_ptr,
                                                              bool allow_override) {
-  if (nullptr == c_func_ptr) {
-    return Status::InvalidArgument("c_func_ptr is nullptr");
-  }
-  // Modern user-visible signature: no trailing kPtr; codegen auto-injects.
-  {
-    FunctionStructure func_struct;
-    func_struct.func_type = FunctionType::kCFunc;
-    func_struct.c_func_ptr = c_func_ptr;
-    func_struct.func_attr_setter = CommutantFunctionAttributeSetter;
-    func_struct.needs_exec_ctx = true;
-    JF_RETURN_NOT_OK(RegisterFunc(func_sign, std::move(func_struct), allow_override));
-  }
-  // Legacy compatibility signature: with trailing kPtr; identical to the
-  // old RegisterCommutativeCFunc registration so existing AST/DSL code
-  // that still passes ExecContextNode keeps resolving.
-  std::vector<ValueType> legacy_params = func_sign.GetParamTypes();
-  legacy_params.emplace_back(ValueType::kPtr);
-  FunctionSignature legacy_sign(func_sign.GetName(), std::move(legacy_params), func_sign.GetRetType());
-  FunctionStructure legacy_struct;
-  legacy_struct.func_type = FunctionType::kCFunc;
-  legacy_struct.c_func_ptr = c_func_ptr;
-  legacy_struct.func_attr_setter = CommutantFunctionAttributeSetter;
-  legacy_struct.needs_exec_ctx = false;
-  return RegisterFunc(legacy_sign, std::move(legacy_struct), allow_override);
+  FunctionStructure func_struct;
+  func_struct.func_type = FunctionType::kCFunc;
+  func_struct.c_func_ptr = c_func_ptr;
+  func_struct.func_attr_setter = CommutantFunctionAttributeSetter;
+  return RegisterCFuncWithExecCtx(func_sign, std::move(func_struct), allow_override);
 }
 
 Status FunctionRegistry::GetFuncBySign(FunctionSignature& func_sign, FunctionStructure* func_struct) const {

@@ -341,9 +341,7 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
       return Status::RuntimeError("Failed to lookup function: ", symbol_names[i],
                                   ", error: ", llvm::toString(off.takeError()));
     }
-    char* func_ptr = nullptr;
-    func_ptr += off->getValue();
-    (*out_func_ptrs)[i] = func_ptr;
+    (*out_func_ptrs)[i] = off->toPtr<char*>();
   }
   return Status::OK();
 }
@@ -373,9 +371,7 @@ Status JitCore::LoadObject(std::string_view object_bytes, const std::vector<std:
                                   "' not found: ", llvm::toString(off.takeError()),
                                   ". The FunctionRegistry is probably missing a function the artifact depends on.");
     }
-    char* fp = nullptr;
-    fp += off->getValue();
-    (*out_func_ptrs)[i] = fp;
+    (*out_func_ptrs)[i] = off->toPtr<char*>();
   }
   return Status::OK();
 }

@@ -565,6 +565,7 @@ if (!status.ok()) { /* report status.ToString() and stop */ }
 
 When registering a store function, specify which parameter receives the `OutputNode` pointer.
 The third parameter of `RegisterStoreCFunc`, `output_arg_position`, is a **1-based** position in the registered C function's signature, not in the JIT entry function's signature. Valid positions range from `1` to the number of parameters; `0` is invalid.
+The selected parameter must have type `ValueType::kPtr`; invalid positions or non-pointer parameters return `InvalidArgument` during registration.
 In the example below, `1` selects the first parameter, `output`, of `StoreF32`.
 
 ```c++

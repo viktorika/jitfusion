@@ -2,11 +2,10 @@
  * @Author: victorika
  * @Date: 2025-01-14 14:55:53
  * @Last Modified by: victorika
- * @Last Modified time: 2025-01-23 15:48:40
+ * @Last Modified time: 2026-12-11 14:55:35
  */
 #pragma once
 
-#include <algorithm>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -191,6 +190,7 @@ class NoOPNode : public ExecNode {
   explicit NoOPNode(std::vector<std::unique_ptr<ExecNode>> args, bool isolated = false,
                     ResultMode result_mode = ResultMode::kDiscard)
       : var_infos_(args.size()), args_(std::move(args)), isolated_(isolated), result_mode_(result_mode) {}
+  // var_infos must contain one entry per child; Compile rejects mismatched counts.
   NoOPNode(std::vector<VarInfo> var_infos, std::vector<std::unique_ptr<ExecNode>> args, bool isolated = false,
            ResultMode result_mode = ResultMode::kDiscard)
       : var_infos_(std::move(var_infos)), args_(std::move(args)), isolated_(isolated), result_mode_(result_mode) {}
