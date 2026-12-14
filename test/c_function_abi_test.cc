@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-12-08 19:18:21
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 19:38:41
+ * @Last Modified time: 2026-12-14 11:36:20
  */
 #include <array>
 #include <cstdint>
@@ -20,7 +20,9 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/Casting.h"
 #include "llvm/Support/SourceMgr.h"
+#include "llvm/TargetParser/Triple.h"
 #include "type.h"
 
 using namespace jitfusion;
@@ -292,6 +294,87 @@ TYPED_TEST(CFunctionABITest, BatchRootsShareDeclarationsWithMatchingExtension) {
     EXPECT_EQ(std::get<TypeParam>(results[0]), static_cast<TypeParam>(input));
     EXPECT_EQ(std::get<int32_t>(results[1]), int32_t(static_cast<TypeParam>(input)));
   }
+}
+
+uint64_t ReadListAfterFiveIntegers(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, I32ListStruct list,
+                                   uint16_t last) {
+  return a + b + c + d + e + list.len + last;
+}
+
+uint64_t ReadListAndString(double scale, uint64_t a, uint64_t b, uint64_t c, uint64_t d, I32ListStruct list,
+                           StringStruct string, void* ctx) {
+  return static_cast<uint64_t>(scale) + a + b + c + d + (list.len * 10) + string.len + (ctx != nullptr ? 1 : 0);
+}
+
+using CallArgs = std::vector<std::unique_ptr<ExecNode>>;
+
+CallArgs MakeIntegerArguments(unsigned count) {
+  CallArgs args;
+  for (uint64_t value = 1; value <= count; ++value) {
+    args.emplace_back(std::make_unique<ConstantValueNode>(value));
+  }
+  return args;
+}
+
+void CheckAggregateCall(const std::unique_ptr<FunctionRegistry>& registry, const FunctionSignature& callee_signature,
+                        CallArgs args, uint64_t expected, unsigned stack_arg_index, unsigned register_arg_index) {
+  const std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(callee_signature.GetName(), std::move(args));
+  ExecEngineOption option;
+  option.dump_ir = true;
+  ExecEngine engine(option);
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<uint64_t>(result), expected);
+
+  llvm::LLVMContext context;
+  llvm::SMDiagnostic error;
+  auto module = llvm::parseAssemblyString(engine.GetIRCode(), error, context);
+  ASSERT_NE(module, nullptr) << error.getMessage().str();
+  const llvm::Triple target(module->getTargetTriple());
+  const bool sysv = target.getArch() == llvm::Triple::x86_64 && !target.isX32() &&
+                    (target.isOSBinFormatELF() || target.isOSBinFormatMachO());
+  auto* callee = module->getFunction(callee_signature.ToString());
+  ASSERT_NE(callee, nullptr);
+  EXPECT_EQ(callee->hasParamAttribute(stack_arg_index, llvm::Attribute::ByVal), sysv);
+  EXPECT_FALSE(callee->hasParamAttribute(register_arg_index, llvm::Attribute::ByVal));
+  ASSERT_TRUE(callee->hasOneUse());
+  const auto* call = llvm::dyn_cast<llvm::CallBase>(*callee->user_begin());
+  ASSERT_NE(call, nullptr);
+  EXPECT_EQ(call->getAttributes().hasParamAttr(stack_arg_index, llvm::Attribute::ByVal), sysv);
+  EXPECT_FALSE(call->getAttributes().hasParamAttr(register_arg_index, llvm::Attribute::ByVal));
+}
+
+TEST(CFunctionAggregateABITest, ListOnStackLeavesRegisterForTrailingInteger) {
+  using V = ValueType;
+  const FunctionSignature signature("abi_list_after_five",
+                                    {V::kU64, V::kU64, V::kU64, V::kU64, V::kU64, V::kI32List, V::kU16}, V::kU64);
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(ReadListAfterFiveIntegers)).ok());
+  auto args = MakeIntegerArguments(5);
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{1, 2}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(uint16_t{40}));
+  CheckAggregateCall(registry, signature, std::move(args), 57, 5, 6);
+}
+
+TEST(CFunctionAggregateABITest, FloatingArgumentDoesNotUseIntegerRegisterAndContextStaysLast) {
+  using V = ValueType;
+  const std::vector<V> params{V::kF64, V::kU64, V::kU64, V::kU64, V::kU64, V::kI32List, V::kString};
+  const FunctionSignature signature("abi_list_and_string", params, V::kU64);
+  auto ctx_params = params;
+  ctx_params.push_back(V::kPtr);
+  const FunctionSignature ctx_signature(signature.GetName(), std::move(ctx_params), V::kU64);
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry->RegisterReadOnlyCFuncWithExecCtx(signature, reinterpret_cast<void*>(ReadListAndString)).ok());
+  auto args = MakeIntegerArguments(4);
+  args.insert(args.begin(), std::make_unique<ConstantValueNode>(2.0));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{1, 2, 3}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(std::string("test")));
+  CheckAggregateCall(registry, ctx_signature, std::move(args), 47, 6, 5);
 }
 
 }  // namespace

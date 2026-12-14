@@ -2,13 +2,11 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-16 11:22:31
+ * @Last Modified time: 2026-12-14 11:36:25
  */
-#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
-#include <numeric>
-#include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -271,8 +269,9 @@ TEST(FunctionTest, ListSubTest6) {
 }
 
 TEST(FunctionTest, ListMulTest1) {
-  std::vector<uint16_t> data = {1, 2, 3, 4};
-  uint16_t mul = 10;
+  const auto max = std::numeric_limits<uint16_t>::max();
+  std::vector<uint16_t> data = {1, 2, 0, max};
+  uint16_t mul = max;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
   auto args_node = std::unique_ptr<ExecNode>(new ConstantListValueNode(data));
@@ -287,7 +286,7 @@ TEST(FunctionTest, ListMulTest1) {
   ASSERT_TRUE(st.ok());
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
-  std::vector<uint16_t> expect = {10, 20, 30, 40};
+  std::vector<uint16_t> expect = {max, max - 1, 0, 1};
   EXPECT_EQ(std::get<std::vector<uint16_t>>(result), expect);
 }
 
@@ -334,8 +333,12 @@ TEST(FunctionTest, ListMulTest3) {
 }
 
 TEST(FunctionTest, ListMulTest4) {
+  const auto max = std::numeric_limits<uint16_t>::max();
   std::vector<uint16_t> data1 = {1, 2, 3, 4};
   std::vector<uint16_t> data2 = {10, 20, 30, 40};
+  // Include overflowing products in both full batches and the scalar tail.
+  data1.resize(65, max);
+  data2.resize(65, max);
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
   auto args_node = std::unique_ptr<ExecNode>(new ConstantListValueNode(data1));
@@ -351,6 +354,7 @@ TEST(FunctionTest, ListMulTest4) {
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   std::vector<uint16_t> expect = {10, 40, 90, 160};
+  expect.resize(65, 1);
   EXPECT_EQ(std::get<std::vector<uint16_t>>(result), expect);
 }
 
