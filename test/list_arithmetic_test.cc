@@ -2,14 +2,11 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-16 11:22:31
+ * @Last Modified time: 2026-12-14 11:36:25
  */
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <numeric>
-#include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"

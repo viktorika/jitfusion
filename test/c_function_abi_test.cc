@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-12-08 19:18:21
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-08 19:38:41
+ * @Last Modified time: 2026-12-14 11:36:20
  */
 #include <array>
 #include <cstdint>
@@ -296,8 +296,8 @@ TYPED_TEST(CFunctionABITest, BatchRootsShareDeclarationsWithMatchingExtension) {
   }
 }
 
-uint64_t ReadListAfterFiveIntegers(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,
-                                   I32ListStruct list, uint16_t last) {
+uint64_t ReadListAfterFiveIntegers(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, I32ListStruct list,
+                                   uint16_t last) {
   return a + b + c + d + e + list.len + last;
 }
 
@@ -349,8 +349,8 @@ void CheckAggregateCall(const std::unique_ptr<FunctionRegistry>& registry, const
 
 TEST(CFunctionAggregateABITest, ListOnStackLeavesRegisterForTrailingInteger) {
   using V = ValueType;
-  const FunctionSignature signature("abi_list_after_five", {V::kU64, V::kU64, V::kU64, V::kU64, V::kU64,
-                                                          V::kI32List, V::kU16}, V::kU64);
+  const FunctionSignature signature("abi_list_after_five",
+                                    {V::kU64, V::kU64, V::kU64, V::kU64, V::kU64, V::kI32List, V::kU16}, V::kU64);
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
   ASSERT_TRUE(registry->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(ReadListAfterFiveIntegers)).ok());
