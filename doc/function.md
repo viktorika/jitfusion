@@ -898,6 +898,7 @@ Subtract two lists element-wise and return a new list. Both lists must have equa
 
 ## ListMul
 Return a new list after multiplying all elements in the list by a number.
+For both overloads, `u16` products wrap modulo 65536.
 
     u8list  ListMul(u8list lhs, u8 rhs)
     u16list ListMul(u16list lhs, u16 rhs)

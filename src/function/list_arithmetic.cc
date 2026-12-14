@@ -114,6 +114,16 @@ ListType ListSubList(ListType a, ListType b, void *exec_context) {
   return result;
 }
 
+template <typename T>
+T MultiplyListElement(T a, T b) {
+  if constexpr (std::is_same_v<T, uint16_t>) {
+    // Two uint16_t operands would otherwise promote to int before multiplying.
+    return static_cast<uint16_t>(static_cast<uint32_t>(a) * b);
+  } else {
+    return a * b;
+  }
+}
+
 template <typename ListType>
 ListType ListMul(ListType a, typename ListType::CElementType b, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
@@ -122,7 +132,7 @@ ListType ListMul(ListType a, typename ListType::CElementType b, void *exec_conte
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
   for (uint64_t i = 0; i < a.len; i++) {
-    result.data[i] = a.data[i] * b;
+    result.data[i] = MultiplyListElement(a.data[i], b);
   }
   return result;
 }
@@ -139,24 +149,9 @@ ListType ListMulList(ListType a, ListType b, void *exec_context) {
   result.len = a.len;
   result.data = reinterpret_cast<typename ListType::CElementType *>(
       exec_ctx->arena.Allocate((result.len) * sizeof(typename ListType::CElementType)));
-#ifdef HAS_XSIMD
-  using batch_type = xs::batch<typename ListType::CElementType, xs::default_arch>;
-  constexpr std::size_t kBatchSize = batch_type::size;
-  auto vec_size = result.len - (result.len % kBatchSize);
-  for (std::size_t i = 0; i < vec_size; i += kBatchSize) {
-    auto a_vec = batch_type::load_unaligned(a.data + i);
-    auto b_vec = batch_type::load_unaligned(b.data + i);
-    auto add_vec = a_vec * b_vec;
-    add_vec.store_unaligned(result.data + i);
-  }
-  for (std::size_t i = vec_size; i < result.len; ++i) {
-    result.data[i] = a.data[i] * b.data[i];
-  }
-#else
   for (uint64_t i = 0; i < result.len; i++) {
-    result.data[i] = a.data[i] * b.data[i];
+    result.data[i] = MultiplyListElement(a.data[i], b.data[i]);
   }
-#endif
   return result;
 }
 

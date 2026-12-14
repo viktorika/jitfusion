@@ -2,16 +2,77 @@
  * @Author: victorika
  * @Date: 2025-01-22 14:25:33
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 17:06:53
+ * @Last Modified time: 2026-12-14 11:24:14
  */
+#include <string>
+#include <utility>
 #include <vector>
 #include "codegen.h"
+#include "exec_node.h"
 #include "function_registry.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/Attributes.h"
+#include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Type.h"
+#include "llvm/Support/Alignment.h"
+#include "llvm/Support/Casting.h"
+#include "llvm/TargetParser/Triple.h"
 #include "status.h"
 #include "type.h"
 
 namespace jitfusion {
+
+namespace {
+
+constexpr auto kSysVByValAlign = llvm::Align::Constant<8>();
+constexpr unsigned kSysVArgumentRegisters = 6;
+using ByValArguments = llvm::SmallVector<std::pair<unsigned, llvm::Type*>, 2>;
+
+ByValArguments LowerSysVAggregateArguments(IRCodeGenContext& ctx, std::vector<llvm::Type*>& types,
+                                           std::vector<llvm::Value*>& values) {
+  if (types.size() <= kSysVArgumentRegisters / 2) {
+    return {};
+  }
+  const llvm::Triple target(ctx.module.getTargetTriple());
+  if (target.getArch() != llvm::Triple::x86_64 || target.isX32() ||
+      !(target.isOSBinFormatELF() || target.isOSBinFormatMachO())) {
+    return {};
+  }
+
+  ByValArguments byval_arguments;
+  unsigned registers_left = kSysVArgumentRegisters;
+  for (unsigned i = 0; i < types.size(); ++i) {
+    auto* type = types[i];
+    if (type->isIntegerTy() || type->isPointerTy()) {
+      if (registers_left > 0) {
+        --registers_left;
+      }
+      continue;
+    }
+    // Floats use separate registers. The only aggregates here are {ptr, i64}.
+    if (!type->isStructTy()) {
+      continue;
+    }
+    if (registers_left >= 2) {
+      registers_left -= 2;
+      continue;
+    }
+
+    // The entire aggregate goes on the stack, leaving any remaining register free.
+    llvm::IRBuilder<> entry_builder(ctx.context);
+    entry_builder.SetInsertPointPastAllocas(ctx.entry_function);
+    auto* copy = entry_builder.CreateAlloca(type, nullptr, "arg.byval");
+    copy->setAlignment(kSysVByValAlign);
+    ctx.builder.CreateAlignedStore(values[i], copy, kSysVByValAlign);
+    byval_arguments.emplace_back(i, type);
+    types[i] = copy->getType();
+    values[i] = copy;
+  }
+  return byval_arguments;
+}
+
+}  // namespace
 
 Status CodeGen::Visit(FunctionNode& function_node) {
   std::vector<ValueType> args_type_list;
@@ -60,6 +121,7 @@ Status CodeGen::Visit(FunctionNode& function_node) {
 
       llvm::Type* llvm_ret_type;
       JF_RETURN_NOT_OK(ValueTypeToLLVMType(ctx_, function_node.GetReturnType(), &llvm_ret_type));
+      const auto byval_arguments = LowerSysVAggregateArguments(ctx_, args_llvm_type_list, args_llvm_value_list);
       llvm::FunctionType* func_type =
           llvm::FunctionType::get(llvm_ret_type, llvm::ArrayRef<llvm::Type*>(args_llvm_type_list), false);
 
@@ -69,6 +131,14 @@ Status CodeGen::Visit(FunctionNode& function_node) {
       auto* call = ctx_.builder.CreateCall(call_func_callee, args_llvm_value_list,
                                            is_void ? "" : "call_" + function_node.GetFuncName());
       // ABI attributes must agree on the declaration and every call site.
+      for (const auto& [index, type] : byval_arguments) {
+        const auto byval = llvm::Attribute::getWithByValType(ctx_.context, type);
+        const auto alignment = llvm::Attribute::getWithAlignment(ctx_.context, kSysVByValAlign);
+        callee->addParamAttr(index, byval);
+        callee->addParamAttr(index, alignment);
+        call->addParamAttr(index, byval);
+        call->addParamAttr(index, alignment);
+      }
       for (unsigned i = 0; i < args_type_list.size(); ++i) {
         const auto attr = GetIntegerArgumentABIExtension(args_type_list[i]);
         if (attr != llvm::Attribute::None) {
