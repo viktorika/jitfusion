@@ -106,6 +106,30 @@ TEST(NoOPTest, RejectsVoidLastValue) {
   EXPECT_NE(status.ToString().find("must end with a non-void expression"), std::string::npos);
 }
 
+TEST(NoOPTest, RejectsNamedVoidChild) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto sequence = std::make_unique<NoOPNode>(std::vector<std::unique_ptr<ExecNode>>{});
+  sequence->AppendArgs("x", std::make_unique<NoOPNode>(std::vector<std::unique_ptr<ExecNode>>{}));
+  std::unique_ptr<ExecNode> node = std::move(sequence);
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("cannot bind void result to variable 'x'"), std::string::npos);
+}
+
+TEST(NoOPTest, AllowsUnnamedVoidChild) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto sequence = std::make_unique<NoOPNode>(std::vector<std::unique_ptr<ExecNode>>{});
+  sequence->AppendArgs(std::make_unique<NoOPNode>(std::vector<std::unique_ptr<ExecNode>>{}));
+  std::unique_ptr<ExecNode> node = std::move(sequence);
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_TRUE(engine.Execute(nullptr, static_cast<void*>(nullptr)).ok());
+}
+
 TEST(NoOPTest, RejectsIsolatedValueReturningSequence) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());

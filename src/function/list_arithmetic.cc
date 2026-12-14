@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 14:30:21
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-03 14:31:44
+ * @Last Modified time: 2026-12-11 17:29:45
  */
 #include <cmath>
 #include <cstring>
@@ -400,10 +400,21 @@ ResultType ListExp(ListType a, void *exec_context) {
 #ifdef HAS_XSIMD
   using batch_type = xs::batch<typename ResultType::CElementType, xs::default_arch>;
   constexpr std::size_t kBatchSize = batch_type::size;
+  const auto limit = xs::constants::maxlog<batch_type>();
   auto vec_size = a.len - (a.len % kBatchSize);
   for (std::size_t i = 0; i < vec_size; i += kBatchSize) {
     auto a_vec = batch_type::load_unaligned(a.data + i);
-    auto exp_vec = xs::exp(a_vec);
+    batch_type exp_vec;
+    if (xs::all(xs::abs(a_vec) <= limit)) {
+      exp_vec = xs::exp(a_vec);
+    } else {
+      // Bound inputs before xsimd's internal floating-point-to-integer conversion.
+      const auto nan = xs::isnan(a_vec);
+      auto bounded = xs::min(xs::max(a_vec, -limit), limit);
+      bounded = xs::select(nan, batch_type(0), bounded);
+      exp_vec = xs::exp(bounded);
+      exp_vec = xs::select(nan, a_vec, exp_vec);
+    }
     exp_vec.store_unaligned(result.data + i);
   }
   for (std::size_t i = vec_size; i < a.len; ++i) {

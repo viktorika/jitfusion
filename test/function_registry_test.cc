@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-11 15:08:20
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-11 15:08:20
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-11 17:21:31
  */
 #include "function_registry.h"
 
@@ -24,6 +24,9 @@ namespace {
 int32_t Sum(int32_t lhs, int32_t rhs) { return lhs + rhs; }
 double FractionalSum(int32_t lhs, int32_t rhs) { return lhs + rhs + 0.5; }
 int32_t SumWithContext(int32_t lhs, int32_t rhs, void* context) { return context != nullptr ? Sum(lhs, rhs) : -1; }
+int32_t AlternateSumWithContext(int32_t lhs, int32_t rhs, void* context) {
+  return context != nullptr ? Sum(lhs, rhs) + 1 : -1;
+}
 double FractionalSumWithContext(int32_t lhs, int32_t rhs, void* context) {
   return context != nullptr ? FractionalSum(lhs, rhs) : -1;
 }
@@ -150,6 +153,42 @@ TEST_P(ContextFunctionRegistryTest, OverrideUpdatesBothReturnTypesAndCallbacks) 
       CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5, true));
+}
+
+TEST_P(ContextFunctionRegistryTest, RejectsNaturalCallAfterExplicitAliasReturnTypeOverride) {
+  ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(SumWithContext)).ok());
+  ASSERT_TRUE(registry_
+                  ->RegisterReadOnlyCFunc(SumSignature(ValueType::kF64, true),
+                                          reinterpret_cast<void*>(FractionalSumWithContext), true)
+                  .ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("registered_sum", std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry_);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("inconsistent execution-context alias"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5, true));
+  ASSERT_TRUE(RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
+}
+
+TEST_P(ContextFunctionRegistryTest, RejectsNaturalCallAfterExplicitAliasCallbackOverride) {
+  ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(SumWithContext)).ok());
+  ASSERT_TRUE(registry_
+                  ->RegisterReadOnlyCFunc(SumSignature(ValueType::kI32, true),
+                                          reinterpret_cast<void*>(AlternateSumWithContext), true)
+                  .ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("registered_sum", std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry_);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("inconsistent execution-context alias"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}, true));
 }
 
 TEST_P(ContextFunctionRegistryTest, NullCallbackLeavesBothSignaturesAbsent) {
