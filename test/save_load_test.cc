@@ -32,6 +32,7 @@
 #include "function_registry.h"
 #include "gtest/gtest.h"
 #include "ir_codegen_context.h"
+#include "llvm/Support/Endian.h"
 #include "status.h"
 #include "type.h"
 
@@ -71,6 +72,16 @@ std::unique_ptr<ExecNode> MakeExecCtxValueCall(bool explicit_ctx) {
     args.emplace_back(std::make_unique<ExecContextNode>());
   }
   return std::make_unique<FunctionNode>("ctx_value", std::move(args));
+}
+
+std::unique_ptr<ExecNode> MakeMissingDependencyCall(FunctionRegistry& registry) {
+  auto codegen = [](const FunctionSignature&, const std::vector<llvm::Type*>&, const std::vector<llvm::Value*>&,
+                    IRCodeGenContext& ctx) {
+    auto* type = llvm::FunctionType::get(llvm::Type::getInt32Ty(ctx.context), false);
+    return ctx.builder.CreateCall(ctx.module.getOrInsertFunction("__jitfusion_test_missing_dependency", type));
+  };
+  EXPECT_TRUE(registry.RegisterLLVMIntrinicFunc({"missing_dependency", {}, ValueType::kI32}, codegen).ok());
+  return std::make_unique<FunctionNode>("missing_dependency", std::vector<std::unique_ptr<ExecNode>>{});
 }
 
 std::unique_ptr<ExecNode> MakeConstantIf(bool condition, std::unique_ptr<ExecNode> then_node,
@@ -384,16 +395,7 @@ TEST(SaveLoadTest, DeadBranchCFuncRoundTrip) {
 
 TEST(SaveLoadTest, CompileRecoversFromMissingCodegenDependency) {
   auto reg = MakeRegistry();
-  FunctionSignature sign("missing_dependency", {}, ValueType::kI32);
-  auto codegen = [](const FunctionSignature&, const std::vector<llvm::Type*>&, const std::vector<llvm::Value*>&,
-                    IRCodeGenContext& ctx) {
-    auto* type = llvm::FunctionType::get(llvm::Type::getInt32Ty(ctx.context), false);
-    auto callee = ctx.module.getOrInsertFunction("__jitfusion_test_missing_dependency", type);
-    return ctx.builder.CreateCall(callee);
-  };
-  ASSERT_TRUE(reg->RegisterLLVMIntrinicFunc(sign, codegen).ok());
-  std::unique_ptr<ExecNode> node =
-      std::make_unique<FunctionNode>("missing_dependency", std::vector<std::unique_ptr<ExecNode>>{});
+  auto node = MakeMissingDependencyCall(*reg);
   ExecEngine engine;
   auto status = engine.Compile(node, reg);
   EXPECT_FALSE(status.ok());
@@ -406,6 +408,79 @@ TEST(SaveLoadTest, CompileRecoversFromMissingCodegenDependency) {
   RetType result;
   ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
+TEST(SaveLoadTest, FailedRecompilePreservesCompilation) {
+  auto reg = MakeRegistry();
+  auto replacement_reg = MakeRegistry();
+  auto option = SaveCapableOption();
+  option.dump_ir = true;
+  ExecEngine engine(option);
+  const std::unique_ptr<ExecNode> original = std::make_unique<ConstantValueNode>(2.5);
+  ASSERT_TRUE(engine.Compile(original, reg).ok());
+  const std::string original_ir(engine.GetIRCode());
+  std::string original_blob;
+  ASSERT_TRUE(engine.SaveCompiled(&original_blob).ok());
+
+  auto replacement = MakeMissingDependencyCall(*replacement_reg);
+  ASSERT_FALSE(engine.Compile(replacement, reg).ok());  // Not registered.
+  const auto status = engine.Compile(replacement, replacement_reg);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("Failed to lookup function"), std::string::npos) << status.ToString();
+
+  EXPECT_EQ(engine.GetIRCode(), original_ir);
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  ASSERT_TRUE(std::holds_alternative<double>(result));
+  EXPECT_DOUBLE_EQ(std::get<double>(result), 2.5);
+  std::string saved;
+  ASSERT_TRUE(engine.SaveCompiled(&saved).ok());
+  EXPECT_EQ(saved, original_blob);
+}
+
+TEST(SaveLoadTest, BatchFailedRecompilePreservesCompilation) {
+  auto reg = MakeRegistry();
+  auto option = SaveCapableOption();
+  option.dump_ir = true;
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(std::make_unique<ConstantValueNode>(int32_t{7}));
+  BatchExecEngine engine(option);
+  ASSERT_TRUE(engine.Compile(nodes, reg).ok());
+  const std::string original_ir(engine.GetIRCode());
+  std::string original_blob;
+  ASSERT_TRUE(engine.SaveCompiled(&original_blob).ok());
+
+  std::vector<std::unique_ptr<ExecNode>> replacements;
+  const auto check_preserved = [&] {
+    ASSERT_EQ(engine.GetFunctionCount(), 1U);
+    EXPECT_EQ(engine.GetReturnType(0), ValueType::kI32);
+    EXPECT_EQ(engine.GetIRCode(), original_ir);
+    RetType result;
+    ASSERT_TRUE(engine.ExecuteAt(0, nullptr, &result).ok());
+    ASSERT_TRUE(std::holds_alternative<int32_t>(result));
+    EXPECT_EQ(std::get<int32_t>(result), 7);
+    std::string saved;
+    ASSERT_TRUE(engine.SaveCompiled(&saved).ok());
+    EXPECT_EQ(saved, original_blob);
+  };
+  ASSERT_FALSE(engine.Compile(replacements, reg).ok());
+  ASSERT_NO_FATAL_FAILURE(check_preserved());
+
+  replacements.emplace_back(std::make_unique<ConstantValueNode>(2.5));
+  replacements.emplace_back(MakeMissingDependencyCall(*reg));
+  const auto status = engine.Compile(replacements, reg);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("Failed to lookup function"), std::string::npos) << status.ToString();
+  ASSERT_NO_FATAL_FAILURE(check_preserved());
+
+  replacements.pop_back();
+  ASSERT_TRUE(engine.Compile(replacements, reg).ok());
+  ASSERT_EQ(engine.GetFunctionCount(), 1U);
+  EXPECT_EQ(engine.GetReturnType(0), ValueType::kF64);
+  RetType result;
+  ASSERT_TRUE(engine.ExecuteAt(0, nullptr, &result).ok());
+  ASSERT_TRUE(std::holds_alternative<double>(result));
+  EXPECT_DOUBLE_EQ(std::get<double>(result), 2.5);
 }
 
 TEST(SaveLoadTest, GroupIndex64BitIDsRoundTrip) {
@@ -822,6 +897,50 @@ TEST(SaveLoadTest, LoadRejectsTruncatedBlob) {
   ExecEngine dst;
   auto st = dst.LoadCompiled(truncated, reg);
   EXPECT_FALSE(st.ok()) << "Truncated blob should be rejected";
+}
+
+TEST(SaveLoadTest, BatchLoadRejectsCorruptedArtifactLengths) {
+  auto registry = MakeRegistry();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(std::make_unique<ConstantValueNode>(int32_t{7}));
+  BatchExecEngine engine(SaveCapableOption());
+  ASSERT_TRUE(engine.Compile(nodes, registry).ok());
+  std::string blob;
+  ASSERT_TRUE(engine.SaveCompiled(&blob).ok());
+
+  // Skip magic and version, three length-prefixed strings, then mode and FP policy.
+  size_t entries_offset = 8;
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_LE(entries_offset + 4, blob.size());
+    entries_offset += 4 + llvm::support::endian::read32le(blob.data() + entries_offset);
+  }
+  entries_offset += 2;
+  const size_t object_size_offset = entries_offset + 4 + nodes.size();
+  ASSERT_LE(object_size_offset + 8, blob.size());
+  const size_t extensions_offset =
+      object_size_offset + 8 + llvm::support::endian::read64le(blob.data() + object_size_offset);
+  ASSERT_EQ(extensions_offset + 8, blob.size());  // Empty extension table and footer.
+
+  BatchExecEngine loaded;
+  std::string corrupted = blob;
+  llvm::support::endian::write64le(corrupted.data() + object_size_offset, std::numeric_limits<uint64_t>::max());
+  auto status = loaded.LoadCompiled(corrupted, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("truncated blob"), std::string::npos) << status.ToString();
+
+  corrupted = blob;
+  llvm::support::endian::write32le(corrupted.data() + entries_offset, 4096);
+  status = loaded.LoadCompiled(corrupted, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("truncated entry table"), std::string::npos) << status.ToString();
+
+  corrupted = blob;
+  llvm::support::endian::write32le(corrupted.data() + extensions_offset, 1);
+  status = loaded.LoadCompiled(corrupted, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("truncated extension area"), std::string::npos) << status.ToString();
+  EXPECT_EQ(loaded.GetFunctionCount(), 0U);
+  EXPECT_TRUE(loaded.LoadCompiled(blob, registry).ok());
 }
 
 TEST(SaveLoadTest, LoadRejectsLegacy32BitLengthABI) {

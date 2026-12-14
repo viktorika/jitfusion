@@ -53,7 +53,8 @@ class BatchExecEngine {
   //
   // Compile N >= 1 expression roots into N entry functions sharing one
   // JIT module. Each root may have its own return type; query the i-th
-  // return type via GetReturnType(i).
+  // return type via GetReturnType(i). Failure preserves existing entries,
+  // their return types, the IR, and any captured object bytes.
   Status Compile(const std::vector<std::unique_ptr<ExecNode>>& exec_nodes,
                  const std::unique_ptr<FunctionRegistry>& func_registry);
 
@@ -95,7 +96,7 @@ class BatchExecEngine {
   [[nodiscard]] size_t GetFunctionCount() const { return entry_func_ptrs_.size(); }
   [[nodiscard]] ValueType GetReturnType(size_t index) const { return ret_types_[index]; }
   // Borrowed view owned by this engine. Copy to std::string to retain it
-  // across Compile(), successful LoadCompiled(), or engine destruction.
+  // across a successful Compile() or LoadCompiled(), or engine destruction.
   [[nodiscard]] std::string_view GetIRCode() const;
 
   // --- Persistence ---------------------------------------------------------

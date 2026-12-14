@@ -50,7 +50,7 @@ using CodeGenFunc = std::function<llvm::Value *(const FunctionSignature &, const
 
 struct FunctionStructure {
   FunctionType func_type;
-  void *c_func_ptr;
+  void *c_func_ptr{nullptr};
   CodeGenFunc codegen_func;
   std::function<void(llvm::Module *, llvm::Function *)> func_attr_setter{nullptr};
   // True for kCFunc registrations whose user-visible signature does NOT
@@ -91,9 +91,10 @@ class FunctionSignature {
 class FunctionRegistry {
  public:
   // Register function to registry.
-  // If allow_override is false (default), registering a function whose signature is already
-  // present returns Status::InvalidArgument; set it to true to intentionally overwrite.
-  // An override replaces the callback, attributes, and return type.
+  // A duplicate name and parameter list returns Status::InvalidArgument unless
+  // allow_override is true and the return type, function kind, and implicit
+  // execution-context requirement are unchanged. An override replaces the
+  // callback and attributes.
   Status RegisterFunc(const FunctionSignature &func_sign, FunctionStructure func_struct, bool allow_override = false);
 
   // Register LLVMIntrinicFunc
@@ -110,7 +111,7 @@ class FunctionRegistry {
   // the entry function's exec_ctx as the final actual argument when
   // emitting the call site. The C function itself must still accept the
   // trailing void* in its physical signature.
-  // A duplicate-signature error leaves both registrations unchanged.
+  // A registration conflict on either signature leaves both unchanged.
   Status RegisterReadOnlyCFuncWithExecCtx(const FunctionSignature &func_sign, void *c_func_ptr,
                                           bool allow_override = false);
 
@@ -154,7 +155,6 @@ class FunctionRegistry {
   friend FunctionRegistryFactory;
 
   Status Init();
-  Status CheckRegistrationConflict(const FunctionSignature &func_sign, bool allow_override) const;
   Status RegisterCFuncWithExecCtx(const FunctionSignature &func_sign, FunctionStructure func_struct,
                                   bool allow_override);
   Status MappingToJIT(llvm::orc::LLJIT *jit, const std::function<bool(llvm::StringRef)> &is_required);

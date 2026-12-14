@@ -67,7 +67,7 @@ class ArtifactReader {
   explicit ArtifactReader(std::string_view buf) : buf_(buf) {}
 
   Status ReadU8(std::uint8_t* out) {
-    if (pos_ + 1 > buf_.size()) {
+    if (remaining() < 1) {
       return Status::InvalidArgument("compiled artifact: unexpected EOF reading u8 at offset ", pos_);
     }
     *out = static_cast<std::uint8_t>(buf_[pos_++]);
@@ -75,7 +75,7 @@ class ArtifactReader {
   }
 
   Status ReadU32LE(std::uint32_t* out) {
-    if (pos_ + 4 > buf_.size()) {
+    if (remaining() < sizeof(std::uint32_t)) {
       return Status::InvalidArgument("compiled artifact: unexpected EOF reading u32 at offset ", pos_);
     }
     std::uint32_t v = 0;
@@ -88,7 +88,7 @@ class ArtifactReader {
   }
 
   Status ReadU64LE(std::uint64_t* out) {
-    if (pos_ + 8 > buf_.size()) {
+    if (remaining() < sizeof(std::uint64_t)) {
       return Status::InvalidArgument("compiled artifact: unexpected EOF reading u64 at offset ", pos_);
     }
     std::uint64_t v = 0;
@@ -103,17 +103,11 @@ class ArtifactReader {
   Status ReadLenPrefixedStr(std::string* out) {
     std::uint32_t len = 0;
     JF_RETURN_NOT_OK(ReadU32LE(&len));
-    if (pos_ + len > buf_.size()) {
-      return Status::InvalidArgument("compiled artifact: truncated string (want ", len, " bytes, have ",
-                                     buf_.size() - pos_, ")");
-    }
-    out->assign(buf_.data() + pos_, len);
-    pos_ += len;
-    return Status::OK();
+    return ReadBytesCopy(len, out);
   }
 
   Status ReadMagic(const std::array<char, 4>& expected, const char* label) {
-    if (pos_ + 4 > buf_.size()) {
+    if (remaining() < expected.size()) {
       return Status::InvalidArgument("compiled artifact: unexpected EOF reading ", label, " magic");
     }
     for (int i = 0; i < 4; ++i) {
@@ -126,13 +120,13 @@ class ArtifactReader {
     return Status::OK();
   }
 
-  Status ReadBytesView(std::size_t n, std::string_view* out) {
-    if (pos_ + n > buf_.size()) {
-      return Status::InvalidArgument("compiled artifact: truncated blob (want ", n, " bytes, have ", buf_.size() - pos_,
-                                     ")");
+  Status ReadBytesView(std::uint64_t n, std::string_view* out) {
+    if (n > remaining()) {
+      return Status::InvalidArgument("compiled artifact: truncated blob (want ", n, " bytes, have ", remaining(), ")");
     }
-    *out = std::string_view(buf_.data() + pos_, n);
-    pos_ += n;
+    const auto size = static_cast<std::size_t>(n);
+    *out = buf_.substr(pos_, size);
+    pos_ += size;
     return Status::OK();
   }
 
@@ -254,6 +248,10 @@ Status DeserializeArtifact(std::string_view blob, ArtifactHeader* out_header, st
   if (out_header->mode == ArtifactMode::kSingle && num_entries != 1) {
     return Status::InvalidArgument("compiled artifact: single-mode artifact with num_entries=", num_entries);
   }
+  constexpr auto kMinTailBytes = sizeof(std::uint64_t) + sizeof(std::uint32_t) + kArtifactFooterMagic.size();
+  if (r.remaining() < kMinTailBytes || num_entries > r.remaining() - kMinTailBytes) {
+    return Status::InvalidArgument("compiled artifact: truncated entry table (declares ", num_entries, " entries)");
+  }
   out_header->per_entry_ret_types.resize(num_entries);
   for (std::uint32_t i = 0; i < num_entries; ++i) {
     std::uint8_t rt_byte = 0;
@@ -263,10 +261,16 @@ Status DeserializeArtifact(std::string_view blob, ArtifactHeader* out_header, st
 
   std::uint64_t obj_size = 0;
   JF_RETURN_NOT_OK(r.ReadU64LE(&obj_size));
-  JF_RETURN_NOT_OK(r.ReadBytesView(static_cast<std::size_t>(obj_size), out_object_bytes));
+  std::string_view object_bytes;
+  JF_RETURN_NOT_OK(r.ReadBytesView(obj_size, &object_bytes));
 
   std::uint32_t ext_count = 0;
   JF_RETURN_NOT_OK(r.ReadU32LE(&ext_count));
+  constexpr auto kExtensionHeaderBytes = 2 * sizeof(std::uint32_t);
+  if (r.remaining() < kArtifactFooterMagic.size() ||
+      ext_count > (r.remaining() - kArtifactFooterMagic.size()) / kExtensionHeaderBytes) {
+    return Status::InvalidArgument("compiled artifact: truncated extension area (declares ", ext_count, " extensions)");
+  }
   out_header->extensions.clear();
   out_header->extensions.reserve(ext_count);
   for (std::uint32_t i = 0; i < ext_count; ++i) {
@@ -288,6 +292,7 @@ Status DeserializeArtifact(std::string_view blob, ArtifactHeader* out_header, st
   if (r.remaining() != 0) {
     return Status::InvalidArgument("compiled artifact: ", r.remaining(), " trailing bytes after footer");
   }
+  *out_object_bytes = object_bytes;
   return Status::OK();
 }
 

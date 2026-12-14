@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-12-11 15:08:20
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 17:21:31
+ * @Last Modified time: 2026-12-14 13:50:46
  */
 #include "function_registry.h"
 
@@ -22,6 +22,7 @@ namespace jitfusion {
 namespace {
 
 int32_t Sum(int32_t lhs, int32_t rhs) { return lhs + rhs; }
+int32_t AlternateSum(int32_t lhs, int32_t rhs) { return Sum(lhs, rhs) + 1; }
 double FractionalSum(int32_t lhs, int32_t rhs) { return lhs + rhs + 0.5; }
 int32_t SumWithContext(int32_t lhs, int32_t rhs, void* context) { return context != nullptr ? Sum(lhs, rhs) : -1; }
 int32_t AlternateSumWithContext(int32_t lhs, int32_t rhs, void* context) {
@@ -52,12 +53,12 @@ class FunctionRegistryTest : public ::testing::Test {
     auto status = registry_->GetFuncBySign(signature, &function);
     ASSERT_TRUE(status.ok()) << status.ToString();
     EXPECT_EQ(signature.GetRetType(), expected_type);
+    EXPECT_EQ(function.func_type, FunctionType::kCFunc);
     EXPECT_EQ(function.c_func_ptr, expected_pointer);
     EXPECT_EQ(function.needs_exec_ctx, needs_exec_ctx);
   }
 
-  template <typename T>
-  void CheckExecution(T expected, bool explicit_context = false) {
+  void CheckExecution(int32_t expected, bool explicit_context = false) {
     std::vector<std::unique_ptr<ExecNode>> args;
     args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
     args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
@@ -71,22 +72,44 @@ class FunctionRegistryTest : public ::testing::Test {
     RetType result;
     status = engine.Execute(nullptr, &result);
     ASSERT_TRUE(status.ok()) << status.ToString();
-    ASSERT_TRUE(std::holds_alternative<T>(result));
-    EXPECT_EQ(std::get<T>(result), expected);
+    ASSERT_TRUE(std::holds_alternative<int32_t>(result));
+    EXPECT_EQ(std::get<int32_t>(result), expected);
   }
 
   std::unique_ptr<FunctionRegistry> registry_;
 };
 
-TEST_F(FunctionRegistryTest, OverrideUpdatesReturnTypeAndCallback) {
+TEST_F(FunctionRegistryTest, OverrideRejectsDifferentReturnType) {
   ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kI32), reinterpret_cast<void*>(Sum)).ok());
-  ASSERT_TRUE(
-      registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kF64), reinterpret_cast<void*>(FractionalSum), true)
-          .ok());
-  ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSum)));
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
+  auto status =
+      registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kF64), reinterpret_cast<void*>(FractionalSum), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("Argument Invalid"), std::string::npos);
+  EXPECT_NE(status.ToString().find("return type must remain i32 (got f64)"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(Sum)));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+}
 
-  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kI32), reinterpret_cast<void*>(Sum), true).ok());
+TEST_F(FunctionRegistryTest, CompatibleOverrideUpdatesCallbackAndAttributes) {
+  auto signature = SumSignature(ValueType::kI32);
+  auto initial = FunctionStructure{FunctionType::kCFunc, reinterpret_cast<void*>(Sum), nullptr};
+  ASSERT_TRUE(registry_->RegisterFunc(signature, std::move(initial)).ok());
+
+  ASSERT_TRUE(registry_->RegisterCommutativeCFunc(signature, reinterpret_cast<void*>(AlternateSum), true).ok());
+  FunctionStructure function;
+  ASSERT_TRUE(registry_->GetFuncBySign(signature, &function).ok());
+  EXPECT_TRUE(static_cast<bool>(function.func_attr_setter));
+  ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSum)));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+}
+
+TEST_F(FunctionRegistryTest, OverrideRejectsDifferentFunctionKind) {
+  auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  auto status = registry_->RegisterLLVMIntrinicFunc(
+      signature, [](const auto&, const auto&, const auto&, auto&) -> llvm::Value* { return nullptr; }, true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("function kind"), std::string::npos);
   ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(Sum)));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
 }
@@ -124,19 +147,27 @@ TEST_P(ContextFunctionRegistryTest, LegacyConflictLeavesModernSignatureAbsentAnd
   ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(SumWithContext), true));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}, true));
 
-  ASSERT_TRUE(RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true).ok());
+  status = RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("return type must remain i32"), std::string::npos);
+  EXPECT_FALSE(registry_->GetFuncBySign(modern, &function).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(SumWithContext), true));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}, true));
+
+  ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), true).ok());
   ASSERT_NO_FATAL_FAILURE(
-      CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), false, true));
+      CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), false, true));
   ASSERT_NO_FATAL_FAILURE(
-      CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true));
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5, true));
+      CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), true));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}, true));
 }
 
 TEST_P(ContextFunctionRegistryTest, ModernConflictLeavesLegacySignatureAbsent) {
   ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kI32), reinterpret_cast<void*>(Sum)).ok());
-  auto status = RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext));
+  auto status = RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(SumWithContext), true);
   ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("implicit execution-context requirement"), std::string::npos);
   auto legacy = SumSignature(ValueType::kUnknown, true);
   FunctionStructure function;
   EXPECT_FALSE(registry_->GetFuncBySign(legacy, &function).ok());
@@ -144,34 +175,25 @@ TEST_P(ContextFunctionRegistryTest, ModernConflictLeavesLegacySignatureAbsent) {
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
 }
 
-TEST_P(ContextFunctionRegistryTest, OverrideUpdatesBothReturnTypesAndCallbacks) {
+TEST_P(ContextFunctionRegistryTest, CompatibleOverrideUpdatesBothCallbacks) {
   ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(SumWithContext)).ok());
-  ASSERT_TRUE(RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true).ok());
+  ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), true).ok());
   ASSERT_NO_FATAL_FAILURE(
-      CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), false, true));
+      CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), false, true));
   ASSERT_NO_FATAL_FAILURE(
-      CheckRegisteredFunction(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true));
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5, true));
+      CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSumWithContext), true));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}, true));
 }
 
-TEST_P(ContextFunctionRegistryTest, RejectsNaturalCallAfterExplicitAliasReturnTypeOverride) {
+TEST_P(ContextFunctionRegistryTest, RejectsExplicitAliasReturnTypeOverride) {
   ASSERT_TRUE(RegisterWithContext(ValueType::kI32, reinterpret_cast<void*>(SumWithContext)).ok());
-  ASSERT_TRUE(registry_
-                  ->RegisterReadOnlyCFunc(SumSignature(ValueType::kF64, true),
-                                          reinterpret_cast<void*>(FractionalSumWithContext), true)
-                  .ok());
-  std::vector<std::unique_ptr<ExecNode>> args;
-  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
-  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
-  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("registered_sum", std::move(args));
-  ExecEngine engine;
-  auto status = engine.Compile(node, registry_);
+  auto status = registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kF64, true),
+                                                 reinterpret_cast<void*>(FractionalSumWithContext), true);
   ASSERT_FALSE(status.ok());
-  EXPECT_NE(status.ToString().find("inconsistent execution-context alias"), std::string::npos);
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5, true));
-  ASSERT_TRUE(RegisterWithContext(ValueType::kF64, reinterpret_cast<void*>(FractionalSumWithContext), true).ok());
-  ASSERT_NO_FATAL_FAILURE(CheckExecution(3.5));
+  EXPECT_NE(status.ToString().find("return type must remain i32"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}, true));
 }
 
 TEST_P(ContextFunctionRegistryTest, RejectsNaturalCallAfterExplicitAliasCallbackOverride) {

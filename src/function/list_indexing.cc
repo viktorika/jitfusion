@@ -5,9 +5,12 @@
  * @Last Modified time: 2026-05-11 16:30:32
  */
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 #include "codegen/codegen.h"
@@ -260,6 +263,7 @@ constexpr uint32_t kBucketizeLinearThreshold = 16;
 
 template <typename ListType>
 U64ListStruct Bucketize(ListType values, ListType boundaries, void *exec_context) {
+  using Element = typename ListType::CElementType;
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
   U64ListStruct result;
   result.len = values.len;
@@ -268,27 +272,35 @@ U64ListStruct Bucketize(ListType values, ListType boundaries, void *exec_context
   const auto *bbegin = boundaries.data;
   const uint64_t bn = boundaries.len;
 
-  if (bn <= kBucketizeLinearThreshold) {
-    for (uint64_t i = 0; i < values.len; ++i) {
-      const auto v = values.data[i];
-      uint64_t bucket = 0;
-      // `!(v < b)` is intentional, do NOT simplify to `v >= b` or `b <= v`:
-      // upper_bound uses the same `value < *it` predicate, so for NaN — where
-      // every comparison is false — both paths walk past the end and land in
-      // the top bucket. Switching to `>=` would map NaN to bucket 0 and break
-      // bit-for-bit parity with the binary-search path.
-      while (bucket < bn && !(v < bbegin[bucket])) {
-        ++bucket;
+  const auto assign_buckets = [&](auto less) {
+    if (bn <= kBucketizeLinearThreshold) {
+      for (uint64_t i = 0; i < values.len; ++i) {
+        const auto v = values.data[i];
+        uint64_t bucket = 0;
+        while (bucket < bn && !less(v, bbegin[bucket])) {
+          ++bucket;
+        }
+        result.data[i] = bucket;
       }
-      result.data[i] = bucket;
+    } else {
+      const auto *bend = bbegin + bn;
+      for (uint64_t i = 0; i < values.len; ++i) {
+        const auto *it = std::upper_bound(bbegin, bend, values.data[i], less);
+        result.data[i] = static_cast<uint64_t>(it - bbegin);
+      }
     }
-  } else {
-    const auto *bend = bbegin + bn;
-    for (uint64_t i = 0; i < values.len; ++i) {
-      const auto *it = std::upper_bound(bbegin, bend, values.data[i]);
-      result.data[i] = static_cast<uint64_t>(it - bbegin);
+  };
+  if constexpr (std::is_floating_point_v<Element>) {
+    // With SortAsc ordering, a NaN boundary can only appear in the tail.
+    if (bn != 0 && std::isnan(bbegin[bn - 1])) {
+      assign_buckets([](Element value, Element boundary) {
+        return value < boundary || (std::isnan(boundary) && !std::isnan(value));
+      });
+      return result;
     }
   }
+  // A NaN query compares false against every numeric boundary, yielding bn.
+  assign_buckets(std::less<>{});
   return result;
 }
 

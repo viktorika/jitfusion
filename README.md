@@ -376,10 +376,12 @@ cannot be registered separately.
 
 Check every registration status. An existing name/parameter signature is
 rejected unless `allow_override=true` is passed deliberately. An override
-replaces the callback, attributes, and return type. A duplicate-signature
-error from a `WithExecCtx` registration leaves both the natural and
-explicit-context signatures unchanged. Callbacks must
-remain callable for the compiled engine's lifetime; keep any library
+can replace the callback and attributes, but must keep the return type,
+function kind (C or LLVM intrinsic), and implicit execution-context
+requirement unchanged. Use `WithExecCtx` to override both the natural and
+explicit-context signatures together. A conflict on either signature leaves
+both unchanged. Callbacks must remain callable for the compiled engine's
+lifetime; keep any library
 providing their addresses loaded. Do not let C++ exceptions escape callbacks.
 See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
 
@@ -394,11 +396,11 @@ See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
 | Violated unchecked precondition | Undefined or unsupported behavior; no guaranteed error status |
 
 Always inspect `Status::ok()` and use `ToString()` for diagnostics. Do not
-execute an engine before a successful `Compile` / `LoadCompiled`, or after a
-failed recompilation. A failed `LoadCompiled` leaves the engine unchanged:
-previously compiled or loaded code remains usable, but a fresh engine still
-has no executable code. Do not consume a failed execution's result: a scalar
-or list may contain a placeholder rather than a valid value. Errors recorded
+execute an engine before a successful `Compile` or `LoadCompiled`. If either
+operation fails, the last successfully installed code remains usable; a
+fresh engine still has no executable code. Do not consume a failed
+execution's result: a scalar or list may contain a placeholder rather than
+a valid value. Errors recorded
 with `ExecContext::AddError` do not stop the current entry immediately;
 later operations and stores may still run. There is no rollback. Batch
 `ExecuteAll` continues through the remaining entries and aggregates their
@@ -773,14 +775,13 @@ On success, `SaveCompiled(&bytes)` replaces the string with exactly one
 artifact, even when it already contains data. Repeated saves do not append
 artifacts. On a non-OK status, the output string is unchanged.
 
-`LoadCompiled` links the replacement in a temporary JIT and installs it only
-on success. A non-OK status leaves the previous code, batch entries and
-return types, IR, options, and captured object bytes unchanged. You may
-continue using previously compiled or loaded code, or retry with a valid
-artifact and registry. Failure on a fresh engine does not make it executable.
-This failure guarantee does not apply to `Compile`; do not execute after a
-failed recompilation. Replacement temporarily requires memory for both JITs,
-but adds no checks to the execution path.
+`Compile` and `LoadCompiled` build or link the replacement in a temporary JIT
+and install it only on success. A non-OK status leaves the previous code,
+batch entries and return types, IR, options, and captured object bytes
+unchanged. `SaveCompiled` still saves the last successful compilation if
+its object bytes were captured and it is still installed. Replacement
+temporarily requires memory for both JITs, but adds no checks to the
+execution path.
 
 Artifacts use format version 3 and the 64-bit string/list/index ABI. The
 engine mode, LLVM version, target triple, and CPU are checked on load.
@@ -792,8 +793,8 @@ contain executable machine code.
 
 `GetIRCode()` is available only after compiling with `dump_ir=true`; it is
 empty after a successful load. Its `std::string_view` borrows engine-owned
-storage. Copy it to `std::string` before recompilation, successful loading,
-or engine destruction if the text must outlive that state. A failed load
+storage. Copy it to `std::string` if the text must outlive a successful
+compile, successful load, or engine destruction. A failed compile or load
 preserves the old IR and its view. An engine loaded through `LoadCompiled`
 cannot resave the object bytes. Compilation capture is disabled by default,
 and changing options afterward cannot retroactively capture an existing

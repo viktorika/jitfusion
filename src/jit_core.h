@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 18:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-07 18:00:00
+ * @Last Modified time: 2026-12-14 13:50:19
  */
 /*
  * Private, non-public helper shared by ExecEngine and BatchExecEngine.
@@ -25,7 +25,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -51,6 +50,9 @@ class JitCore {
   JitCore(const JitCore&) = delete;
   JitCore& operator=(const JitCore&) = delete;
 
+  // Use a fresh JitCore for each BuildAndLink or LoadObject attempt. The
+  // caller installs the core and its entry pointers only on success.
+  //
   // Compile N ExecNode roots into N entry functions with the supplied
   // symbol names, optimize with the O3 pipeline, and resolve each symbol
   // to a host function pointer.
@@ -60,8 +62,6 @@ class JitCore {
   //   *out_ret_types receives the ValueType of each root's result
   //   GetIRCode() and (if enabled) the captured object bytes are
   //   populated as a side effect.
-  //
-  // On failure: the JitCore is left reset (no partial state).
   Status BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vector<std::string>& symbol_names,
                       const std::unique_ptr<FunctionRegistry>& func_registry, std::vector<char*>* out_func_ptrs,
                       std::vector<ValueType>* out_ret_types);
@@ -74,10 +74,6 @@ class JitCore {
   // version / target triple / CPU compatibility before calling this.
   Status LoadObject(std::string_view object_bytes, const std::vector<std::string>& symbol_names,
                     const std::unique_ptr<FunctionRegistry>& func_registry, std::vector<char*>* out_func_ptrs);
-
-  // Drop the LLJIT and any captured bytes / IR text. Safe to call on a
-  // never-compiled instance.
-  void Reset();
 
   // Accessors used by SaveCompiled / GetIRCode at the public-class layer.
   [[nodiscard]] std::string_view GetIRCode() const { return ir_code_; }

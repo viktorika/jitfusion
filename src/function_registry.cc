@@ -66,6 +66,28 @@ struct StoreFunctionSetter {
   }
 };
 
+Status CheckOverride(const FunctionSignature& sign, const FunctionStructure& replacement,
+                     const FunctionSignature& existing_sign, const FunctionStructure& existing, bool allow_override) {
+  if (!allow_override) {
+    return Status::InvalidArgument("function ", sign.ToString(),
+                                   " is already registered; pass allow_override=true to overwrite");
+  }
+  if (existing_sign.GetRetType() != sign.GetRetType()) {
+    return Status::InvalidArgument("cannot override function ", sign.ToString(), ": return type must remain ",
+                                   TypeHelper::TypeToString(existing_sign.GetRetType()), " (got ",
+                                   TypeHelper::TypeToString(sign.GetRetType()), ")");
+  }
+  if (existing.func_type != replacement.func_type) {
+    return Status::InvalidArgument("cannot override function ", sign.ToString(),
+                                   ": function kind (C or LLVM intrinsic) must remain unchanged");
+  }
+  if (existing.needs_exec_ctx != replacement.needs_exec_ctx) {
+    return Status::InvalidArgument("cannot override function ", sign.ToString(),
+                                   ": implicit execution-context requirement must remain unchanged");
+  }
+  return Status::OK();
+}
+
 }  // namespace
 
 bool FunctionSignature::operator==(const FunctionSignature& other) const {
@@ -113,20 +135,10 @@ Status FunctionRegistry::RegisterFunc(const FunctionSignature& func_sign, Functi
   if (FunctionType::kCFunc == func_struct.func_type && nullptr == func_struct.c_func_ptr) {
     return Status::InvalidArgument("c function must supply the c function address");
   }
-  if (allow_override) {
-    signature2funcstruct_.erase(func_sign);
-  }
-  if (!signature2funcstruct_.emplace(func_sign, std::move(func_struct)).second) {
-    return Status::InvalidArgument("function ", func_sign.ToString(),
-                                   " is already registered; pass allow_override=true to overwrite");
-  }
-  return Status::OK();
-}
-
-Status FunctionRegistry::CheckRegistrationConflict(const FunctionSignature& func_sign, bool allow_override) const {
-  if (!allow_override && signature2funcstruct_.find(func_sign) != signature2funcstruct_.end()) {
-    return Status::InvalidArgument("function ", func_sign.ToString(),
-                                   " is already registered; pass allow_override=true to overwrite");
+  auto [iter, inserted] = signature2funcstruct_.try_emplace(func_sign, std::move(func_struct));
+  if (!inserted) {
+    JF_RETURN_NOT_OK(CheckOverride(func_sign, func_struct, iter->first, iter->second, allow_override));
+    iter->second = std::move(func_struct);
   }
   return Status::OK();
 }
@@ -173,12 +185,18 @@ Status FunctionRegistry::RegisterCFuncWithExecCtx(const FunctionSignature& func_
   legacy_params.emplace_back(ValueType::kPtr);
   FunctionSignature legacy_sign(func_sign.GetName(), std::move(legacy_params), func_sign.GetRetType());
 
-  // Check both signatures before committing either registration.
-  JF_RETURN_NOT_OK(CheckRegistrationConflict(func_sign, allow_override));
-  JF_RETURN_NOT_OK(CheckRegistrationConflict(legacy_sign, allow_override));
   func_struct.needs_exec_ctx = true;
   auto legacy_struct = func_struct;
   legacy_struct.needs_exec_ctx = false;
+  // Check both signatures before committing either registration.
+  const auto check = [&](const FunctionSignature& sign, const FunctionStructure& replacement) {
+    auto iter = signature2funcstruct_.find(sign);
+    return iter == signature2funcstruct_.end()
+               ? Status::OK()
+               : CheckOverride(sign, replacement, iter->first, iter->second, allow_override);
+  };
+  JF_RETURN_NOT_OK(check(func_sign, func_struct));
+  JF_RETURN_NOT_OK(check(legacy_sign, legacy_struct));
   JF_RETURN_NOT_OK(RegisterFunc(func_sign, std::move(func_struct), allow_override));
   return RegisterFunc(legacy_sign, std::move(legacy_struct), allow_override);
 }

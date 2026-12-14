@@ -738,6 +738,24 @@ TEST(ListIndexingTest, BucketizeNaNGoesToTopBucket) {
   EXPECT_EQ(got[1], 1u);  // 1.5 -> [1.0, 2.0)
 }
 
+TEST(ListIndexingTest, BucketizeSortAscNaNBoundariesAcrossThreshold) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  for (uint64_t count : {16, 17}) {
+    SCOPED_TRACE(count);
+    std::vector<double> boundaries(count, nan);
+    boundaries[1] = 1.0;
+    boundaries.back() = 0.0;
+    std::vector<std::unique_ptr<ExecNode>> sort_args;
+    sort_args.emplace_back(std::make_unique<ConstantListValueNode>(boundaries));
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<double>{-inf, 0.0, 0.5, 1.0, inf, nan}));
+    args.emplace_back(std::make_unique<FunctionNode>("SortAsc", std::move(sort_args)));
+    auto result = RunExpr(std::make_unique<FunctionNode>("Bucketize", std::move(args)));
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 1, 2, 2, count}));
+  }
+}
+
 TEST(ListIndexingTest, BucketizeUnsigned) {
   // Sanity check on an unsigned numeric type to confirm the template
   // instantiates and registers correctly.
