@@ -7,20 +7,31 @@
 #include "codegen.h"
 #include "exec_node.h"
 #include "function_registry.h"
+#include "status.h"
 #include "type.h"
 
 namespace jitfusion {
 
 namespace {
+Status CheckOperatorCFunction(const FunctionRegistry &registry, FunctionSignature &sign) {
+  const auto expected_return = sign.GetRetType();
+  FunctionStructure function;
+  JF_RETURN_NOT_OK(registry.GetFuncBySign(sign, &function));
+  if (sign.GetRetType() != expected_return || function.func_type != FunctionType::kCFunc || function.needs_exec_ctx) {
+    return Status::InvalidArgument("operator requires a C function ", sign.ToString(), " returning ",
+                                   TypeHelper::TypeToString(expected_return), " with no implicit execution context");
+  }
+  return Status::OK();
+}
+
 Status ListOrStringConcat(BinaryOPNode &binary_node, ValueType type, llvm::Value *lhs, llvm::Value *rhs,
                           IRCodeGenContext &ctx_, llvm::Value **ret_value) {
   FunctionSignature sign{
       type == ValueType::kString ? "StringConcat" : "ListConcat",
       {binary_node.GetLeft()->GetReturnType(), binary_node.GetRight()->GetReturnType(), ValueType::kPtr},
-      ValueType::kUnknown};
+      type};
 
-  FunctionStructure func_struct;
-  JF_RETURN_NOT_OK(ctx_.function_registry->GetFuncBySign(sign, &func_struct));
+  JF_RETURN_NOT_OK(CheckOperatorCFunction(*ctx_.function_registry, sign));
   llvm::Type *llvm_ret_type;
   JF_RETURN_NOT_OK(CodeGen::ValueTypeToLLVMType(ctx_, sign.GetRetType(), &llvm_ret_type));
   llvm::FunctionType *func_type = llvm::FunctionType::get(llvm_ret_type,
@@ -161,9 +172,8 @@ Status CodeGen::SolveBinaryOpComplexType(BinaryOPNode &binary_node, llvm::Value 
                                   TypeHelper::TypeToString(binary_node.GetReturnType()), " (compiler bug)");
     }
 
-    FunctionSignature sign{"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kUnknown};
-    FunctionStructure func_struct;
-    JF_RETURN_NOT_OK(ctx_.function_registry->GetFuncBySign(sign, &func_struct));
+    FunctionSignature sign{"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI32};
+    JF_RETURN_NOT_OK(CheckOperatorCFunction(*ctx_.function_registry, sign));
 
     llvm::FunctionCallee string_call_func_callee =
         ctx_.module.getOrInsertFunction(sign.ToString(), llvm::Type::getInt32Ty(ctx_.context),

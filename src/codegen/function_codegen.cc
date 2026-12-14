@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-22 14:25:33
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-14 11:24:14
+ * @Last Modified time: 2026-12-14 12:41:31
  */
 #include <string>
 #include <utility>
@@ -12,6 +12,7 @@
 #include "function_registry.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Type.h"
@@ -27,21 +28,37 @@ namespace {
 
 constexpr auto kSysVByValAlign = llvm::Align::Constant<8>();
 constexpr unsigned kSysVArgumentRegisters = 6;
+constexpr unsigned kAArch64ArgumentRegisters = 8;
 using ByValArguments = llvm::SmallVector<std::pair<unsigned, llvm::Type*>, 2>;
 
-ByValArguments LowerSysVAggregateArguments(IRCodeGenContext& ctx, std::vector<llvm::Type*>& types,
-                                           std::vector<llvm::Value*>& values) {
+llvm::Value* CoerceAArch64Aggregate(llvm::IRBuilder<>& builder, llvm::Value* value) {
+  // Clang passes {ptr, i64} as a single [2 x i64] argument on AArch64.
+  // The array keeps both words together when only one integer register is left.
+  auto* word_type = builder.getInt64Ty();
+  auto* data = builder.CreatePtrToInt(builder.CreateExtractValue(value, 0), word_type);
+  auto* len = builder.CreateExtractValue(value, 1);
+  auto* pair_type = llvm::ArrayType::get(word_type, 2);
+  auto* pair = builder.CreateInsertValue(llvm::PoisonValue::get(pair_type), data, 0);
+  return builder.CreateInsertValue(pair, len, 1);
+}
+
+ByValArguments LowerCAggregateArguments(IRCodeGenContext& ctx, std::vector<llvm::Type*>& types,
+                                        std::vector<llvm::Value*>& values) {
   if (types.size() <= kSysVArgumentRegisters / 2) {
     return {};
   }
   const llvm::Triple target(ctx.module.getTargetTriple());
-  if (target.getArch() != llvm::Triple::x86_64 || target.isX32() ||
-      !(target.isOSBinFormatELF() || target.isOSBinFormatMachO())) {
+  if (!(target.isOSBinFormatELF() || target.isOSBinFormatMachO())) {
+    return {};
+  }
+  const bool sysv = target.getArch() == llvm::Triple::x86_64 && !target.isX32();
+  const bool aarch64 = target.isAArch64(64) && types.size() > kAArch64ArgumentRegisters / 2;
+  if (!sysv && !aarch64) {
     return {};
   }
 
   ByValArguments byval_arguments;
-  unsigned registers_left = kSysVArgumentRegisters;
+  unsigned registers_left = sysv ? kSysVArgumentRegisters : kAArch64ArgumentRegisters;
   for (unsigned i = 0; i < types.size(); ++i) {
     auto* type = types[i];
     if (type->isIntegerTy() || type->isPointerTy()) {
@@ -57,6 +74,15 @@ ByValArguments LowerSysVAggregateArguments(IRCodeGenContext& ctx, std::vector<ll
     if (registers_left >= 2) {
       registers_left -= 2;
       continue;
+    }
+
+    if (aarch64) {
+      if (registers_left == 1) {
+        values[i] = CoerceAArch64Aggregate(ctx.builder, values[i]);
+        types[i] = values[i]->getType();
+      }
+      // AAPCS64 leaves no integer argument registers after spilling an aggregate.
+      break;
     }
 
     // The entire aggregate goes on the stack, leaving any remaining register free.
@@ -121,7 +147,7 @@ Status CodeGen::Visit(FunctionNode& function_node) {
 
       llvm::Type* llvm_ret_type;
       JF_RETURN_NOT_OK(ValueTypeToLLVMType(ctx_, function_node.GetReturnType(), &llvm_ret_type));
-      const auto byval_arguments = LowerSysVAggregateArguments(ctx_, args_llvm_type_list, args_llvm_value_list);
+      const auto byval_arguments = LowerCAggregateArguments(ctx_, args_llvm_type_list, args_llvm_value_list);
       llvm::FunctionType* func_type =
           llvm::FunctionType::get(llvm_ret_type, llvm::ArrayRef<llvm::Type*>(args_llvm_type_list), false);
 

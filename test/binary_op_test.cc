@@ -1,14 +1,16 @@
 /*
  * @Author: victorika
  * @Date: 2025-01-24 10:40:25
- * @Last Modified by: viktorika
- * @Last Modified time: 2025-01-28 22:40:14
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-14 12:42:14
  */
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <variant>
+#include <vector>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -449,6 +451,68 @@ TEST(BinaryOPTest, StringConcatTest) {
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<std::string>(result), l + r);
+}
+
+TEST(BinaryOPTest, StringComparisonRejectsDifferentComparatorReturnType) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const auto compare = +[](StringStruct, StringStruct) -> int64_t { return -4294967296LL; };
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI64},
+                                          reinterpret_cast<void*>(compare), true)
+                  .ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(std::string("a")));
+  args.emplace_back(std::make_unique<ConstantValueNode>(std::string("b")));
+  const std::unique_ptr<ExecNode> call = std::make_unique<FunctionNode>("StringCmp", std::move(args));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(call, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int64_t>(result), -4294967296LL);
+
+  const std::unique_ptr<ExecNode> op =
+      std::make_unique<BinaryOPNode>(BinaryOPType::kLess, std::make_unique<ConstantValueNode>(std::string("a")),
+                                     std::make_unique<ConstantValueNode>(std::string("b")));
+  const auto status = engine.Compile(op, registry);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("StringCmp(string, string)"), std::string::npos) << status.ToString();
+  EXPECT_NE(status.ToString().find("returning i32"), std::string::npos) << status.ToString();
+}
+
+TEST(BinaryOPTest, StringComparisonRejectsIntrinsicComparator) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry
+                  ->RegisterLLVMIntrinicFunc(
+                      {"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI32},
+                      [](const auto&, const auto&, const auto&, auto&) -> llvm::Value* { return nullptr; }, true)
+                  .ok());
+  const std::unique_ptr<ExecNode> op =
+      std::make_unique<BinaryOPNode>(BinaryOPType::kLess, std::make_unique<ConstantValueNode>(std::string("a")),
+                                     std::make_unique<ConstantValueNode>(std::string("b")));
+  ExecEngine engine;
+  const auto status = engine.Compile(op, registry);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("returning i32"), std::string::npos) << status.ToString();
+}
+
+TEST(BinaryOPTest, StringConcatenationRejectsDifferentKernelReturnType) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const auto concat = +[](StringStruct, StringStruct, void*) -> uint64_t { return 0; };
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFuncWithExecCtx(
+                      {"StringConcat", {ValueType::kString, ValueType::kString}, ValueType::kU64},
+                      reinterpret_cast<void*>(concat), true)
+                  .ok());
+  const std::unique_ptr<ExecNode> op =
+      std::make_unique<BinaryOPNode>(BinaryOPType::kAdd, std::make_unique<ConstantValueNode>(std::string("a")),
+                                     std::make_unique<ConstantValueNode>(std::string("b")));
+  ExecEngine engine;
+  const auto status = engine.Compile(op, registry);
+  EXPECT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("returning string"), std::string::npos) << status.ToString();
 }
 
 TEST(BinaryOPTest, LogicalAndStringRejectTest) {
