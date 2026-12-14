@@ -47,6 +47,8 @@ class ExecEngine {
   ExecEngine& operator=(const ExecEngine&) = delete;
 
   // --- Compile -------------------------------------------------------------
+  // Success replaces the current code. Failure preserves it, including
+  // the return type, IR, and any captured object bytes.
   Status Compile(const std::unique_ptr<ExecNode>& exec_node, const std::unique_ptr<FunctionRegistry>& func_registry);
 
   // --- Execute -------------------------------------------------------------
@@ -76,7 +78,7 @@ class ExecEngine {
 
   // --- Introspection -------------------------------------------------------
   // Borrowed view owned by this engine. Copy to std::string to retain it
-  // across Compile(), successful LoadCompiled(), or engine destruction.
+  // across a successful Compile() or LoadCompiled(), or engine destruction.
   [[nodiscard]] std::string_view GetIRCode() const;
 
   // --- Persistence ---------------------------------------------------------

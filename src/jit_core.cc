@@ -252,8 +252,6 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
     JF_RETURN_NOT_OK(validator.Validate(node));
   }
 
-  Reset();
-
   auto llvm_context = std::make_unique<llvm::LLVMContext>();
   auto owner = std::make_unique<llvm::Module>("module", *llvm_context);
   owner->setTargetTriple(llvm::sys::getProcessTriple());
@@ -348,7 +346,6 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
 
 Status JitCore::LoadObject(std::string_view object_bytes, const std::vector<std::string>& symbol_names,
                            const std::unique_ptr<FunctionRegistry>& func_registry, std::vector<char*>* out_func_ptrs) {
-  Reset();
   JF_RETURN_NOT_OK(CreateJit());
 
   auto obj_buf = llvm::MemoryBuffer::getMemBufferCopy(llvm::StringRef(object_bytes.data(), object_bytes.size()),
@@ -374,12 +371,6 @@ Status JitCore::LoadObject(std::string_view object_bytes, const std::vector<std:
     (*out_func_ptrs)[i] = off->toPtr<char*>();
   }
   return Status::OK();
-}
-
-void JitCore::Reset() {
-  jit_.reset();
-  ir_code_.clear();
-  compiled_object_bytes_.clear();
 }
 
 }  // namespace jitfusion

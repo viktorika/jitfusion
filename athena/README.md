@@ -628,9 +628,10 @@ run; Pipeline execution continues through other entries and aggregates
 errors. A failure is not a transaction rollback.
 
 Do not consume returned values or treat raw outputs as complete when the
-execution status is non-OK. Do not execute before successful compilation or
-after a failed recompilation. Unchecked numeric, buffer, allocation, and
-aliasing preconditions do not guarantee a clean error or `RuntimeError`;
+execution status is non-OK. Do not execute before successful compilation.
+A failed recompilation leaves the last successfully compiled program usable.
+Unchecked numeric, buffer, allocation, and aliasing preconditions do not
+guarantee a clean error or `RuntimeError`;
 the engine is not a safety boundary for untrusted DSL or input. See
 [errors and lifecycle](../README.md#errors-and-execution-lifecycle) and
 [numeric preconditions](../README.md#numeric-operation-preconditions).
@@ -641,8 +642,8 @@ Athena classes accept the engine options, including floating-point mode,
 but do not expose the engine's save/load API.
 
 `GetIRCode()` returns a borrowed `std::string_view` owned by Athena's engine.
-Copy it to `std::string` before recompilation or engine destruction if the
-text must be retained. Do not inspect IR while another thread is compiling.
+Copy it to `std::string` if the text must outlive a successful recompilation
+or engine destruction. Do not inspect IR while another thread is compiling.
 
 For more details, refer to the tests in `athena/test/` and the
 [thread-safety contract](../README.md#thread-safety).

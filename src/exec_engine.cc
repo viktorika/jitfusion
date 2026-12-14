@@ -30,18 +30,14 @@ std::string_view ExecEngine::GetIRCode() const { return core_->GetIRCode(); }
 
 Status ExecEngine::Compile(const std::unique_ptr<ExecNode>& exec_node,
                            const std::unique_ptr<FunctionRegistry>& func_registry) {
-  // Clear previous compilation state up front so that a failed Compile
-  // leaves the engine in a cleanly-uncompiled state rather than a half-
-  // configured one.
-  entry_func_ptr_ = nullptr;
-  ret_type_ = ValueType::kUnknown;
-
+  auto new_core = std::make_unique<JitCore>(core_->GetOption());
   std::vector<ExecNode*> nodes{exec_node.get()};
   std::vector<std::string> names{kEntryFunctionName};
   std::vector<char*> func_ptrs;
   std::vector<ValueType> ret_types;
-  JF_RETURN_NOT_OK(core_->BuildAndLink(nodes, names, func_registry, &func_ptrs, &ret_types));
+  JF_RETURN_NOT_OK(new_core->BuildAndLink(nodes, names, func_registry, &func_ptrs, &ret_types));
 
+  core_ = std::move(new_core);
   entry_func_ptr_ = func_ptrs[0];
   ret_type_ = ret_types[0];
   return Status::OK();

@@ -33,8 +33,6 @@ Status BatchExecEngine::Compile(const std::vector<std::unique_ptr<ExecNode>>& ex
   if (exec_nodes.empty()) {
     return Status::ParseError("Compile: exec_nodes is empty");
   }
-  entry_func_ptrs_.clear();
-  ret_types_.clear();
 
   std::vector<ExecNode*> nodes;
   nodes.reserve(exec_nodes.size());
@@ -44,7 +42,15 @@ Status BatchExecEngine::Compile(const std::vector<std::unique_ptr<ExecNode>>& ex
     nodes.emplace_back(exec_nodes[i].get());
     names.emplace_back(kEntryFunctionName + std::to_string(i));
   }
-  return core_->BuildAndLink(nodes, names, func_registry, &entry_func_ptrs_, &ret_types_);
+  auto new_core = std::make_unique<JitCore>(core_->GetOption());
+  std::vector<char*> func_ptrs;
+  std::vector<ValueType> ret_types;
+  JF_RETURN_NOT_OK(new_core->BuildAndLink(nodes, names, func_registry, &func_ptrs, &ret_types));
+
+  core_ = std::move(new_core);
+  entry_func_ptrs_ = std::move(func_ptrs);
+  ret_types_ = std::move(ret_types);
+  return Status::OK();
 }
 
 Status BatchExecEngine::ExecuteAt(size_t index, void* entry_arguments, RetType* result) {

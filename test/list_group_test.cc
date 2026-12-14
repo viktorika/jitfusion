@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 11:16:47
+ * @Last Modified time: 2026-12-14 13:51:01
  */
 #include <cmath>
 #include <cstdint>
@@ -264,6 +264,26 @@ TEST(ListGroupTest, GroupCountString) {
   RetType result;
   ASSERT_TRUE(RunGroupCount(MakeGroupCountCall(std::move(list)), &result).ok());
   EXPECT_EQ(std::get<uint64_t>(result), 3U);
+}
+
+TEST(ListGroupTest, GroupCountRejectsIncompatibleOverride) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const auto count = +[](U64ListStruct) { return 0.5; };
+  const auto status = registry->RegisterReadOnlyCFunc({"GroupCount", {ValueType::kU64List}, ValueType::kF64},
+                                                      reinterpret_cast<void *>(count), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("GroupCount(u64list): return type must remain u64"), std::string::npos);
+
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int64_t>{10, 20}));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint64_t>{0, 0}));
+  const std::unique_ptr<ExecNode> root = std::make_unique<FunctionNode>("GroupSum", std::move(args));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(root, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{30}));
 }
 
 TEST(ListGroupTest, GroupKernelsAccept64BitIDsWithBothCountWidths) {

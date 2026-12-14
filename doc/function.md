@@ -1782,10 +1782,12 @@ i.e. left-closed / right-open. Result has the same length as `values`.
 * Out-of-range values land in bucket `0` or bucket `n` (no error).
 * Empty `boundaries` collapses to a single `(-inf, +inf)` bucket — every
   value returns `0`.
-* For floating-point lists, `NaN` is mapped to the top bucket `n`
-  (matching NumPy / PyTorch).
-* `boundaries` **must** be sorted ascending; like `FindSorted`, the result
-  is unspecified otherwise (no runtime check).
+* For floating-point lists, a `NaN` in `values` is mapped to the top bucket
+  `n`. A `NaN` in `boundaries` sorts after every numeric value, including
+  positive infinity. For example, with `[0.0, 1.0, NaN]`, `0.5` maps to
+  bucket `1`, positive infinity to bucket `2`, and `NaN` to bucket `3`.
+* `boundaries` **must** be sorted ascending, with NaNs last, as produced by
+  `SortAsc`. The result is unspecified otherwise (no runtime check).
 
 Implementation uses a linear scan for up to 16 boundaries, otherwise
 `std::upper_bound`, O(log n) per value.
