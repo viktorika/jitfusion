@@ -269,7 +269,8 @@ argument subtrees, including conditions and the default branch. The same rule
 applies to both operand subtrees of short-circuit `and`/`or`, even when nested
 inside another expression. Bind values outside these expressions and use
 `RefNode` to reference them. Use `IfBlockNode`/Athena `when` for branch-local
-variables and conditional assignments to outer variables.
+variables and conditional assignments to outer variables. Its `when` and
+`elif` condition subtrees also reject `NoOPNode`.
 
 
 

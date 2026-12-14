@@ -251,6 +251,14 @@ TEST(DiagnosticTest, DivByZeroProducesSourceContext) {
   EXPECT_NE(msg.find("division or modulo by constant zero"), std::string::npos) << msg;
 }
 
+TEST(DiagnosticTest, IntegerRemainderByZeroStillRejected) {
+  AthenaExpression athena;
+  auto reg = MakeRegistry();
+  auto st = athena.Compile("r = 10u16 % 0u8;", reg);
+  ASSERT_FALSE(st.ok());
+  EXPECT_NE(st.ToString().find("division or modulo by constant zero"), std::string::npos) << st.ToString();
+}
+
 TEST(DiagnosticTest, LogicalOpOnStringsProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();

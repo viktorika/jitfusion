@@ -4,6 +4,8 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-05-09 14:40:12
  */
+#include <cmath>
+#include <limits>
 #include "gtest/gtest.h"
 #include "test_helper.h"
 
@@ -83,6 +85,28 @@ TEST(BinaryOperatorTest, MixedSignednessUsesCppCommonType) {
   ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i8 < 255u8", uint8_t{1}));
   ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i32 < 1u32", uint8_t{0}));
   ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "-1i64 < 4294967295u32", uint8_t{1}));
+}
+
+TEST(BinaryOperatorTest, FloatingDivisionByZeroUsesPromotedType) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const double inf = std::numeric_limits<double>::infinity();
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "1.0 / 0", inf));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "1.0 / 0.0", inf));
+  ASSERT_NO_FATAL_FAILURE(CheckCppResult(registry, "1.0f32 / 0u8", std::numeric_limits<float>::infinity()));
+}
+
+TEST(BinaryOperatorTest, FloatingRemainderByIntegerZeroIsNaN) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  auto st = expression.Compile("1.0 % 0;", registry);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  RetType result;
+  st = expression.Execute(nullptr, &result);
+  ASSERT_TRUE(st.ok()) << st.ToString();
+  ASSERT_TRUE(std::holds_alternative<double>(result));
+  EXPECT_TRUE(std::isnan(std::get<double>(result)));
 }
 
 TEST(BinaryOperatorTest, ShiftResultUsesPromotedLeftOperand) {

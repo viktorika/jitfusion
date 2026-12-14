@@ -96,10 +96,9 @@ if(NOT HAS_XSIMD STREQUAL "OFF")
     # xsimdConfig.cmake), otherwise fall back to a header-only lookup. Using
     # QUIET here so AUTO stays silent on failure.
     find_package(xsimd CONFIG QUIET)
-    if(xsimd_FOUND)
+    if(xsimd_FOUND AND (TARGET xsimd::xsimd OR TARGET xsimd OR xsimd_INCLUDE_DIRS))
         set(JITFUSION_USE_XSIMD ON)
-        # Config-mode package exposes the imported target xsimd::xsimd; we
-        # therefore do not need to set include dirs by hand.
+        set(JITFUSION_XSIMD_INCLUDE_DIRS "${xsimd_INCLUDE_DIRS}")
         message(STATUS "xsimd: found via CMake config package (version ${xsimd_VERSION})")
     else()
         find_path(JITFUSION_XSIMD_INCLUDE_DIR
@@ -143,7 +142,7 @@ target_include_directories(jitfusion
         src)
 target_include_directories(jitfusion SYSTEM INTERFACE "${LLVM_PREFIX}/include")
 target_compile_features(jitfusion PUBLIC cxx_std_17)
-target_link_libraries(jitfusion ${LLVM_LIBS})
+target_link_libraries(jitfusion PUBLIC ${LLVM_LIBS})
 
 # xsimd is only used by src/function/list_arithmetic.cc and never leaks into
 # any public header under include/, so PRIVATE is the correct visibility here.
@@ -152,7 +151,9 @@ target_link_libraries(jitfusion ${LLVM_LIBS})
 if(JITFUSION_USE_XSIMD)
     target_compile_definitions(jitfusion PRIVATE HAS_XSIMD)
     if(TARGET xsimd::xsimd)
-        target_link_libraries(jitfusion PRIVATE xsimd::xsimd)
+        target_link_libraries(jitfusion PRIVATE "$<BUILD_INTERFACE:xsimd::xsimd>")
+    elseif(TARGET xsimd)
+        target_link_libraries(jitfusion PRIVATE "$<BUILD_INTERFACE:xsimd>")
     else()
         target_include_directories(jitfusion PRIVATE ${JITFUSION_XSIMD_INCLUDE_DIRS})
     endif()
