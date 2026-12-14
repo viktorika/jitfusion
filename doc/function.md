@@ -575,8 +575,8 @@ Calculate the average of all the numbers. Returns 0.0 for empty lists.
 Calculate the median of all the numbers. For even-length lists, returns the average of the two middle values. Uses nth_element internally, average O(n) time complexity.
 
 The result uses `f64` precision. For even-length lists, the two middle
-values are converted to `f64` separately before addition and division by
-`2.0`, avoiding integer-addition overflow. Large `i64`/`u64` values may be
+values are converted to `f64` separately and averaged without overflowing
+the intermediate sum of two finite values. Large `i64`/`u64` values may be
 rounded, so the result need not equal the exact mathematical median. For
 example, with default floating-point rounding, `[INT64_MIN, INT64_MAX]`
 returns `0.0` rather than the exact `-0.5`.
@@ -597,10 +597,9 @@ For floating-point lists, returns NaN if any input element is NaN; NaNs are not 
 ## SortedMedian
 Calculate the median of a pre-sorted list. For even-length lists, returns the average of the two middle values. O(1) time complexity. The input list must be sorted in ascending order, with all NaNs at the end, as produced by SortAsc.
 
-Uses the same `f64` conversion and averaging rules as `Median`: the two
-middle values are converted separately before addition. Integer addition
-cannot overflow, but large `i64`/`u64` values may be rounded, and the result
-is not guaranteed to equal the exact mathematical median.
+Uses the same overflow-safe `f64` averaging as `Median`. Large `i64`/`u64`
+values may be rounded during conversion, so the result is not guaranteed
+to equal the exact mathematical median.
 
 For floating-point lists satisfying this input requirement, returns NaN if any input element is NaN. Only the last element needs to be checked, preserving O(1) complexity; the function does not validate that the entire list is sorted. An empty list returns 0.0.
 

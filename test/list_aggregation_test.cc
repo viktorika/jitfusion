@@ -525,7 +525,7 @@ void CheckMedianCase(const std::unique_ptr<FunctionRegistry>& registry, const ch
   if (std::isnan(expected)) {
     EXPECT_TRUE(std::isnan(actual));
   } else {
-    EXPECT_DOUBLE_EQ(actual, expected);
+    EXPECT_EQ(actual, expected);
   }
 }
 
@@ -575,6 +575,18 @@ void CheckMedianNaNPropagation() {
 TEST(FunctionTest, MedianF32NaNPropagation) { CheckMedianNaNPropagation<float>(); }
 
 TEST(FunctionTest, MedianF64NaNPropagation) { CheckMedianNaNPropagation<double>(); }
+
+TEST(FunctionTest, MedianF64MidpointAvoidsOverflowAndUnderflow) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const double tiny = std::numeric_limits<double>::denorm_min();
+  for (const char* function : {"Median", "SortedMedian"}) {
+    SCOPED_TRACE(function);
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<double>{1e308, 1e308}, 1e308));
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<double>{-1e308, -1e308}, -1e308));
+    ASSERT_NO_FATAL_FAILURE(CheckMedianCase(registry, function, std::vector<double>{tiny, tiny}, tiny));
+  }
+}
 
 TEST(FunctionTest, MedianI64LimitsUseDoubleArithmetic) {
   std::unique_ptr<FunctionRegistry> registry;

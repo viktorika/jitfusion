@@ -203,6 +203,23 @@ TEST_F(ConditionalBindingTest, NoOpOutsideConditionalArgumentsRemainsAllowed) {
   CheckPaths(Add(Switch(Load(1), Constant(1), Load(2), Constant(2), Constant(0)), Local(1)), {{210, 410, 310, 310}});
 }
 
+TEST_F(ConditionalBindingTest, RejectsNoOpInWhenAndElifConditions) {
+  for (size_t position : {0U, 2U}) {
+    SCOPED_TRACE(position);
+    std::vector<Node> args;
+    args.emplace_back(Constant(1));
+    args.emplace_back(std::make_unique<NoOPNode>(std::vector<Node>{}));
+    args.emplace_back(Constant(1));
+    args.emplace_back(std::make_unique<NoOPNode>(std::vector<Node>{}));
+    args[position] = Add(Constant(0), Update(10, Constant(1)));
+
+    auto expression = Sequence();
+    expression->AppendArgs(std::make_unique<IfBlockNode>(std::move(args)));
+    expression->AppendArgs(Ref());
+    CheckRejected(std::move(expression), "IfBlockNode conditions");
+  }
+}
+
 TEST_F(ConditionalBindingTest, IfBlockKeepsLocalDefinitionsAndOuterAssignments) {
   auto then_body = std::make_unique<NoOPNode>(std::vector<Node>{});
   then_body->AppendArgs("local", Constant(1));

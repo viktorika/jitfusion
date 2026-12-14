@@ -251,12 +251,13 @@ Status Validator::Visit(BinaryOPNode& binary_op_node) {
                                               TypeHelper::TypeToString(rhs_type) + " for '" +
                                               TypeHelper::BinaryOPTypeToString(op) + "'");
   }
-  if ((op == BinaryOPType::kDiv || op == BinaryOPType::kMod) &&
+  const auto result_type = TypeHelper::GetPromotedType(lhs_type, rhs_type);
+  if ((op == BinaryOPType::kDiv || op == BinaryOPType::kMod) && TypeHelper::IsIntegerType(result_type) &&
       right->GetExecNodeType() == ExecNodeType::kConstValueNode &&
       std::visit(DivZeroVisit(), static_cast<ConstantValueNode*>(right)->GetVal())) {
     return MakeParseError(binary_op_node, "division or modulo by constant zero");
   }
-  binary_op_node.SetReturnType(TypeHelper::GetPromotedType(lhs_type, rhs_type));
+  binary_op_node.SetReturnType(result_type);
   return Status::OK();
 }
 
@@ -282,9 +283,10 @@ Status Validator::Visit(FunctionNode& function_node) {
 
 Status Validator::Visit(NoOPNode& no_op_node) {
   if (no_op_forbidden_) {
-    return MakeParseError(no_op_node,
-                          "if/switch arguments and logical operands cannot contain NoOPNode; bind values outside the "
-                          "expression or use IfBlockNode/when for conditional assignments");
+    return MakeParseError(
+        no_op_node,
+        "if/switch arguments, IfBlockNode conditions, and logical operands cannot contain NoOPNode; "
+        "bind values outside the expression or use an IfBlockNode/when branch body for conditional assignments");
   }
   const auto& var_infos = no_op_node.GetVarInfos();
   const auto& args = no_op_node.GetArgs();
@@ -429,7 +431,7 @@ Status Validator::Visit(IfBlockNode& if_block_node) {
     int cond_idx = i * 2;
     int body_idx = (i * 2) + 1;
 
-    JF_RETURN_NOT_OK(args[cond_idx]->Accept(this));
+    JF_RETURN_NOT_OK(ValidateWithoutNoOP(args[cond_idx].get()));
     if (!TypeHelper::IsNumericType(args[cond_idx]->GetReturnType())) {
       return MakeParseError(*args[cond_idx], "if block condition must be a numeric type, got " +
                                                  TypeHelper::TypeToString(args[cond_idx]->GetReturnType()));

@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-02-09 15:01:48
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 16:06:22
+ * @Last Modified time: 2026-12-14 10:56:17
  */
 #include <algorithm>
 #include <cmath>
@@ -223,6 +223,24 @@ Status InitCountBitsFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
+double MedianMidpoint(double a, double b) {
+  constexpr double kHigh = std::numeric_limits<double>::max() / 2.0;
+  constexpr double kLow = std::numeric_limits<double>::min() * 2.0;
+  const double abs_a = std::abs(a);
+  const double abs_b = std::abs(b);
+  if (abs_a <= kHigh && abs_b <= kHigh) {
+    return (a + b) / 2.0;
+  }
+  // Split large values before adding, but avoid underflow from halving a tiny operand.
+  if (abs_a < kLow) {
+    return a + (b / 2.0);
+  }
+  if (abs_b < kLow) {
+    return (a / 2.0) + b;
+  }
+  return (a / 2.0) + (b / 2.0);
+}
+
 template <typename ListType>
 inline double Median(ListType a) {
   if (a.len == 0) {
@@ -240,7 +258,7 @@ inline double Median(ListType a) {
     return static_cast<double>(tmp[mid]);
   }
   auto left_max = *std::max_element(tmp.begin(), tmp.begin() + mid);
-  return (static_cast<double>(left_max) + static_cast<double>(tmp[mid])) / 2.0;
+  return MedianMidpoint(static_cast<double>(left_max), static_cast<double>(tmp[mid]));
 }
 
 template <typename ListType>
@@ -258,7 +276,7 @@ inline double SortedMedian(ListType a) {
   if (a.len % 2 == 1) {
     return static_cast<double>(a.data[mid]);
   }
-  return (static_cast<double>(a.data[mid - 1]) + static_cast<double>(a.data[mid])) / 2.0;
+  return MedianMidpoint(static_cast<double>(a.data[mid - 1]), static_cast<double>(a.data[mid]));
 }
 
 Status InitMedianFunc(FunctionRegistry *reg) {
