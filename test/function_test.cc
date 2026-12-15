@@ -2,11 +2,15 @@
  * @Author: victorika
  * @Date: 2025-01-24 10:40:25
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 17:29:43
+ * @Last Modified time: 2026-12-15 15:54:32
  */
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <type_traits>
+#include <vector>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -213,6 +217,157 @@ TEST(FunctionTest, PowTestUnsupportedExponentType) {
   ExecEngine exec_engine;
   EXPECT_FALSE(exec_engine.Compile(op_node, func_registry).ok());
 }
+
+namespace {
+
+template <typename T>
+constexpr ValueType PowArgumentType() {
+  if constexpr (std::is_same_v<T, float>) {
+    return ValueType::kF32;
+  } else if constexpr (std::is_same_v<T, double>) {
+    return ValueType::kF64;
+  } else if constexpr (std::is_same_v<T, int32_t>) {
+    return ValueType::kI32;
+  } else {
+    return ValueType::kI64;
+  }
+}
+
+template <typename T>
+void ExpectPowResult(T actual, T expected) {
+  if (std::isnan(expected)) {
+    EXPECT_TRUE(std::isnan(actual));
+    return;
+  }
+  if constexpr (std::is_same_v<T, float>) {
+    EXPECT_FLOAT_EQ(actual, expected);
+  } else {
+    EXPECT_DOUBLE_EQ(actual, expected);
+  }
+  if (expected == T{0} || std::isinf(expected)) {
+    EXPECT_EQ(std::signbit(actual), std::signbit(expected));
+  }
+}
+
+template <typename T, typename Exponent>
+class PowFunctionTestBase : public ::testing::Test {
+ protected:
+  struct Input {
+    T base;
+    Exponent exponent;
+  };
+  using Result = decltype(std::pow(T{}, Exponent{}));
+
+  void SetUp() override {
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry_).ok());
+    ASSERT_TRUE(registry_
+                    ->RegisterReadOnlyCFunc(FunctionSignature("pow_base", {ValueType::kPtr}, PowArgumentType<T>()),
+                                            reinterpret_cast<void*>(LoadBase))
+                    .ok());
+    ASSERT_TRUE(
+        registry_
+            ->RegisterReadOnlyCFunc(FunctionSignature("pow_exponent", {ValueType::kPtr}, PowArgumentType<Exponent>()),
+                                    reinterpret_cast<void*>(LoadExponent))
+            .ok());
+  }
+
+  static T LoadBase(void* input) { return static_cast<Input*>(input)->base; }
+  static Exponent LoadExponent(void* input) { return static_cast<Input*>(input)->exponent; }
+
+  static std::unique_ptr<ExecNode> Load(const char* name) {
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<EntryArgumentNode>());
+    return std::make_unique<FunctionNode>(name, std::move(args));
+  }
+
+  void CheckPow(Input input, bool constant_exponent, FPMathMode mode) {
+    SCOPED_TRACE(::testing::Message() << "base=" << input.base << ", exponent=" << input.exponent
+                                      << ", constant_exponent=" << constant_exponent
+                                      << ", mode=" << static_cast<int>(mode));
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(Load("pow_base"));
+    if (constant_exponent) {
+      args.emplace_back(std::make_unique<ConstantValueNode>(input.exponent));
+    } else {
+      args.emplace_back(Load("pow_exponent"));
+    }
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("pow", std::move(args));
+    ExecEngineOption option;
+    option.fp_math_mode = mode;
+    ExecEngine engine(option);
+    auto status = engine.Compile(node, registry_);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = engine.Execute(&input, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<Result>(result));
+    const Result expected = std::pow(input.base, input.exponent);
+    ExpectPowResult(std::get<Result>(result), expected);
+  }
+
+  void CheckPow(Input input) {
+    for (const auto mode : {FPMathMode::kStrict, FPMathMode::kFast}) {
+      for (bool constant_exponent : {false, true}) {
+        ASSERT_NO_FATAL_FAILURE(CheckPow(input, constant_exponent, mode));
+      }
+    }
+  }
+
+  std::unique_ptr<FunctionRegistry> registry_;
+};
+
+template <typename T>
+class PowFunctionTest : public PowFunctionTestBase<T, int32_t> {};
+
+using PowIntegerBaseTypes = ::testing::Types<float, double, int32_t, int64_t>;
+TYPED_TEST_SUITE(PowFunctionTest, PowIntegerBaseTypes);
+
+TYPED_TEST(PowFunctionTest, IntegerExponentPreservesSubnormalResults) {
+  ASSERT_NO_FATAL_FAILURE(this->CheckPow({TypeParam{10}, -310}));
+}
+
+TYPED_TEST(PowFunctionTest, IntegerExponentPreservesParity) {
+  const std::array<int32_t, 5> exponents{
+      {3, -3, 16777217, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::min()}};
+  for (int32_t exponent : exponents) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckPow({TypeParam{-1}, exponent}));
+  }
+}
+
+using PowF64FunctionTest = PowFunctionTest<double>;
+
+TEST_F(PowF64FunctionTest, LargeIntegerExponentMatchesFloatingPow) {
+  ASSERT_NO_FATAL_FAILURE(CheckPow({1.0000001, 16777216}));
+}
+
+using PowF32FunctionTest = PowFunctionTest<float>;
+
+TEST_F(PowF32FunctionTest, IntegerExponentReturnsDoublePrecision) {
+  const float base = 1.0000001f;
+  const double expected = std::pow(base, 3);
+  ASSERT_NE(expected, static_cast<double>(static_cast<float>(expected)));
+  ASSERT_NO_FATAL_FAILURE(CheckPow({base, 3}));
+}
+
+TEST_F(PowF32FunctionTest, IntegerExponentPreservesSpecialValues) {
+  const float infinity = std::numeric_limits<float>::infinity();
+  const std::array<float, 6> bases{{0.0f, -0.0f, infinity, -infinity, std::numeric_limits<float>::quiet_NaN(), -1.25f}};
+  for (float base : bases) {
+    ASSERT_NO_FATAL_FAILURE(CheckPow({base, 3}));
+    ASSERT_NO_FATAL_FAILURE(CheckPow({base, -3}));
+  }
+}
+
+using PowF32FloatingExponentTest = PowFunctionTestBase<float, float>;
+using PowF64FloatingExponentTest = PowFunctionTestBase<double, double>;
+
+TEST_F(PowF32FloatingExponentTest, FloatingExponentMatchesFloatPow) {
+  ASSERT_NO_FATAL_FAILURE(CheckPow({1.25f, 1.5f}));
+}
+
+TEST_F(PowF64FloatingExponentTest, FloatingExponentMatchesDoublePow) { ASSERT_NO_FATAL_FAILURE(CheckPow({1.25, 1.5})); }
+
+}  // namespace
 
 TEST(FunctionTest, SinTest) {
   double arg = 3432432;
