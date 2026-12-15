@@ -78,24 +78,13 @@ llvm::Value *CallBuiltinTruncFunction(const FunctionSignature & /*sign*/,
   return ctx.builder.CreateCall(func, value, "trunc");
 }
 
-llvm::Value *CallBuiltinPowIFunction(const FunctionSignature &sign,
-                                     const std::vector<llvm::Type *> & /*arg_llvm_type_list*/,
-                                     const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *value = arg_llvm_value_list.at(0);
-  auto *power = arg_llvm_value_list.at(1);
-  if (value->getType()->isIntegerTy()) {
-    (void)CodeGen::NumericTypeConvert(ctx, sign.GetParamTypes().at(0), ValueType::kF64, &value);
-  }
-  llvm::Function *func =
-      llvm::Intrinsic::getDeclaration(&ctx.module, llvm::Intrinsic::powi, {value->getType(), power->getType()});
-  return ctx.builder.CreateCall(func, {value, power}, "powi");
-}
-
-llvm::Value *CallBuiltinPowFunction(const FunctionSignature & /*sign*/,
+llvm::Value *CallBuiltinPowFunction(const FunctionSignature &sign,
                                     const std::vector<llvm::Type *> & /*arg_llvm_type_list*/,
                                     const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
   auto *value = arg_llvm_value_list.at(0);
   auto *power = arg_llvm_value_list.at(1);
+  (void)CodeGen::NumericTypeConvert(ctx, sign.GetParamTypes().at(0), sign.GetRetType(), &value);
+  (void)CodeGen::NumericTypeConvert(ctx, sign.GetParamTypes().at(1), sign.GetRetType(), &power);
   llvm::Function *func = llvm::Intrinsic::getDeclaration(&ctx.module, llvm::Intrinsic::pow, {value->getType()});
   return ctx.builder.CreateCall(func, {value, power}, "pow");
 }
@@ -285,13 +274,13 @@ Status InitTruncFunc(FunctionRegistry *reg) {
 
 Status InitPowFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("pow", {ValueType::kF32, ValueType::kI32}, ValueType::kF32), CallBuiltinPowIFunction));
+      FunctionSignature("pow", {ValueType::kF32, ValueType::kI32}, ValueType::kF64), CallBuiltinPowFunction));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("pow", {ValueType::kF64, ValueType::kI32}, ValueType::kF64), CallBuiltinPowIFunction));
+      FunctionSignature("pow", {ValueType::kF64, ValueType::kI32}, ValueType::kF64), CallBuiltinPowFunction));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("pow", {ValueType::kI32, ValueType::kI32}, ValueType::kF64), CallBuiltinPowIFunction));
+      FunctionSignature("pow", {ValueType::kI32, ValueType::kI32}, ValueType::kF64), CallBuiltinPowFunction));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("pow", {ValueType::kI64, ValueType::kI32}, ValueType::kF64), CallBuiltinPowIFunction));
+      FunctionSignature("pow", {ValueType::kI64, ValueType::kI32}, ValueType::kF64), CallBuiltinPowFunction));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("pow", {ValueType::kF32, ValueType::kF32}, ValueType::kF32), CallBuiltinPowFunction));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(

@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-09 10:08:01
+ * @Last Modified time: 2026-12-15 15:54:46
  */
 #include "gtest/gtest.h"
 #include "test_helper.h"
@@ -55,6 +55,25 @@ TEST(FunctionTest, NarrowUnsignedLookupArgumentsAreZeroExtended) {
 TEST(FunctionTest, NarrowSignedLookupArgumentsAreSignExtended) {
   ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("I8", 255, -1));
   ASSERT_NO_FATAL_FAILURE(CheckNarrowLookup("I16", 65535, -1));
+}
+
+TEST(FunctionTest, PowF32IntegerExponentReturnsF64) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32),
+                                  reinterpret_cast<void*>(LoadF32))
+          .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile("pow(load(entry_arg, 0), 3);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  float base = 1.0000001F;
+  RetType result;
+  status = expression.Execute(&base, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  ASSERT_TRUE(std::holds_alternative<double>(result));
+  EXPECT_DOUBLE_EQ(std::get<double>(result), std::pow(base, 3));
 }
 
 TEST(FunctionTest, Test1) {

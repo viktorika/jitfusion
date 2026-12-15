@@ -117,7 +117,19 @@ Computes the nearest integer not greater in magnitude than num.
 ## pow
 Computes the value of base raised to the power exp.
 
-    f32 pow(f32 base, i32 exp)
+Overloads with an `i32` exponent convert both operands to `f64`, return
+`f64`, and use `llvm.pow`, not `llvm.powi`. This matches the calculation
+and return types of the corresponding C++17 `std::pow` calls, including
+`std::pow(float, int)`. Every `i32` exponent is exactly representable in
+`f64`, preserving whether large exponents are odd or even. Converting
+integer bases to `f64` can round large `i64` values.
+
+Floating-exponent overloads compute in their declared floating-point type.
+LLVM may fold constants or simplify special exponents; other calls use
+the target's math implementation. This does not guarantee bitwise-identical
+results across platforms or math libraries.
+
+    f64 pow(f32 base, i32 exp)
     f64 pow(f64 base, i32 exp)
     f64 pow(i32 base, i32 exp)
     f64 pow(i64 base, i32 exp)
