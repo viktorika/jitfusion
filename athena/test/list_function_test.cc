@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-15 10:36:17
+ * @Last Modified time: 2026-12-15 10:52:34
  */
 #include <limits>
 #include <sstream>
@@ -105,7 +105,9 @@ TEST(ListFunctionTest, InvalidGroupCountsAndIDsReturnEmptyLists) {
          {"([10, 20, 30], [0u64, 1u64, 0u64], 3u32)", "([10, 20, 30], [0u64, 1u64, 0u64], 3u64)",
           "([10, 20], [0u64, 2u64])", "([10, 20], [0u64, 2u64], 3u64)", "([10], [18446744073709551615u64], 0u64)"}) {
       SCOPED_TRACE(args);
-      ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample("Len(" + name + args + ");", uint64_t{0}));
+      auto code = "Len(" + name;
+      code += args + ");";
+      ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(code, uint64_t{0}));
     }
   }
 }
