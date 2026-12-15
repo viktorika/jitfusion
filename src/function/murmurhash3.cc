@@ -8,6 +8,7 @@
 // non-native version will be less than optimal.
 
 #include "murmurhash3.h"
+#include <cstring>
 
 //-----------------------------------------------------------------------------
 // Platform-specific functions and macros
@@ -47,9 +48,17 @@ inline uint64_t rotl64(uint64_t x, int8_t r) { return (x << r) | (x >> (64 - r))
 // handle aligned reads, do the conversion here
 namespace jitfusion {
 
-FORCE_INLINE uint32_t getblock32(const uint32_t *p, int i) { return p[i]; }
+FORCE_INLINE uint32_t getblock32(const uint8_t *p, int i) {
+  uint32_t value;
+  std::memcpy(&value, p + i * 4, sizeof(value));
+  return value;
+}
 
-FORCE_INLINE uint64_t getblock64(const uint64_t *p, int i) { return p[i]; }
+FORCE_INLINE uint64_t getblock64(const uint8_t *p, int i) {
+  uint64_t value;
+  std::memcpy(&value, p + i * 8, sizeof(value));
+  return value;
+}
 
 //-----------------------------------------------------------------------------
 // Finalization mix - force all bits of a hash block to avalanche
@@ -90,7 +99,7 @@ void MurmurHash3_x86_32(const void *key, int len, uint32_t seed, void *out) {
   //----------
   // body
 
-  const uint32_t *blocks = (const uint32_t *)(data + nblocks * 4);
+  const uint8_t *blocks = data + nblocks * 4;
 
   for (int i = -nblocks; i; i++) {
     uint32_t k1 = getblock32(blocks, i);
@@ -153,7 +162,7 @@ void MurmurHash3_x86_128(const void *key, const int len, uint32_t seed, void *ou
   //----------
   // body
 
-  const uint32_t *blocks = (const uint32_t *)(data + nblocks * 16);
+  const uint8_t *blocks = data + nblocks * 16;
 
   for (int i = -nblocks; i; i++) {
     uint32_t k1 = getblock32(blocks, i * 4 + 0);
@@ -308,7 +317,7 @@ void MurmurHash3_x64_128(const void *key, const int len, const uint32_t seed, vo
   //----------
   // body
 
-  const uint64_t *blocks = (const uint64_t *)(data);
+  const uint8_t *blocks = data;
 
   for (int i = 0; i < nblocks; i++) {
     uint64_t k1 = getblock64(blocks, i * 2 + 0);

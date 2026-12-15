@@ -2,8 +2,10 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-15 11:44:15
+ * @Last Modified time: 2026-12-15 16:19:20
  */
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -346,6 +348,50 @@ TEST(FunctionTest, MurmurHash3X8632Test1) {
   RetType result;
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<uint32_t>(result), 1952695723U);
+}
+
+TEST(FunctionTest, MurmurHash3X8632UnalignedInputMatchesAlignedInput) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto load = +[](void* input) { return *static_cast<U8ListStruct*>(input); };
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc({"hash_input", {ValueType::kPtr}, ValueType::kU8List}, reinterpret_cast<void*>(load))
+          .ok());
+  std::vector<std::unique_ptr<ExecNode>> load_args;
+  load_args.emplace_back(std::make_unique<EntryArgumentNode>());
+  std::vector<std::unique_ptr<ExecNode>> hash_args;
+  hash_args.emplace_back(std::make_unique<FunctionNode>("hash_input", std::move(load_args)));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("MurmurHash3X8632", std::move(hash_args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+
+  alignas(uint64_t) std::array<uint8_t, 40> aligned{};
+  alignas(uint64_t) std::array<uint8_t, 40> shifted{};
+  for (size_t i = 0; i < 32; ++i) {
+    aligned[i] = static_cast<uint8_t>(i * 37 + 11);
+  }
+  std::array<uint32_t, 33> expected{};
+  for (size_t len = 0; len < expected.size(); ++len) {
+    U8ListStruct input{aligned.data(), len};
+    RetType result;
+    status = engine.Execute(&input, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    expected[len] = std::get<uint32_t>(result);
+  }
+  for (size_t offset = 1; offset < 8; ++offset) {
+    SCOPED_TRACE(offset);
+    std::copy_n(aligned.data(), 32, shifted.data() + offset);
+    for (size_t len = 0; len < expected.size(); ++len) {
+      SCOPED_TRACE(len);
+      U8ListStruct input{shifted.data() + offset, len};
+      RetType result;
+      status = engine.Execute(&input, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      EXPECT_EQ(std::get<uint32_t>(result), expected[len]);
+    }
+  }
 }
 
 TEST(FunctionTest, GetAtU32Test) {
