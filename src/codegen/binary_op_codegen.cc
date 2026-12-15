@@ -20,20 +20,9 @@ Status ListOrStringConcat(BinaryOPNode &binary_node, ValueType type, llvm::Value
       {binary_node.GetLeft()->GetReturnType(), binary_node.GetRight()->GetReturnType(), ValueType::kPtr},
       type};
 
-  llvm::Type *llvm_ret_type;
-  JF_RETURN_NOT_OK(CodeGen::ValueTypeToLLVMType(ctx_, sign.GetRetType(), &llvm_ret_type));
-  llvm::FunctionType *func_type = llvm::FunctionType::get(llvm_ret_type,
-                                                          {
-                                                              lhs->getType(),
-                                                              rhs->getType(),
-                                                              llvm::PointerType::getUnqual(ctx_.context),
-                                                          },
-                                                          false);
-  llvm::FunctionCallee add_func_callee;
-  add_func_callee = ctx_.module.getOrInsertFunction(sign.ToString(), func_type);
-
-  *ret_value = ctx_.builder.CreateCall(add_func_callee, {lhs, rhs, ctx_.entry_function->getArg(1)}, "calltmp");
-  return Status::OK();
+  auto *context = ctx_.entry_function->getArg(1);
+  return CodeGen::EmitFunctionCall(sign, {lhs->getType(), rhs->getType(), context->getType()}, {lhs, rhs, context},
+                                   ctx_, ret_value);
 }
 
 }  // namespace
@@ -162,38 +151,31 @@ Status CodeGen::SolveBinaryOpComplexType(BinaryOPNode &binary_node, llvm::Value 
 
     const FunctionSignature sign{"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI32};
 
-    llvm::FunctionCallee string_call_func_callee =
-        ctx_.module.getOrInsertFunction(sign.ToString(), llvm::Type::getInt32Ty(ctx_.context),
-                                        ctx_.complex_type.string_type, ctx_.complex_type.string_type);
+    JF_RETURN_NOT_OK(
+        EmitFunctionCall(sign, {lhs_value->getType(), rhs_value->getType()}, {lhs_value, rhs_value}, ctx_, &value_));
 
     switch (binary_node.GetOp()) {
       case BinaryOPType::kLarge: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpSGT(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;
       case BinaryOPType::kLargeEqual: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpSGE(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;
       case BinaryOPType::kEqual: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpEQ(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;
       case BinaryOPType::kLess: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpSLT(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;
       case BinaryOPType::kLessEqual: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpSLE(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;
       case BinaryOPType::kNotEqual: {
-        value_ = ctx_.builder.CreateCall(string_call_func_callee, {lhs_value, rhs_value});
         value_ =
             ctx_.builder.CreateICmpNE(value_, llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx_.context), 0, true));
       } break;

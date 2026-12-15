@@ -629,12 +629,14 @@ totals = GroupSum(values, ids);  // i64list [40, 20]
 totals;
 ```
 
-The two-argument forms calculate the result size using `GroupCount(ids)`,
+The built-in two-argument forms calculate the result size using the same
+internal count operation as the default `GroupCount(ids)`,
 which is `max(ids) + 1`, not the count of unique values in arbitrary IDs.
-Caller-provided sparse IDs are not remapped: aggregation output includes
-the unused positions and allocation scales with the largest ID. For
-example, ID `1000000000u64` implies 1000000001 slots, about 8 GB for an
-`i64` result alone. Prefer `GroupIndex` over passing business IDs directly.
+This required size must not exceed the number of input values (or keys for
+`GroupKeys`). Caller-provided sparse IDs are not remapped and are accepted
+only within this size limit: IDs `[0, 2, 0]` require three result slots and
+are accepted for three values, whereas `[0, 2]` is rejected for two values.
+Prefer `GroupIndex` over passing business IDs directly.
 `UINT64_MAX` is invalid because adding one would overflow.
 
 Unused aggregation positions are not removed: `GroupSum` leaves zero,
@@ -649,12 +651,32 @@ The recommended `GroupIndex(keys)` pairing ensures this ordering and that
 every output group has at least one element.
 
 The registry also exposes three-argument `GroupKeys` / `GroupSum` /
-`GroupMin` / `GroupMax` / `GroupAvg` kernels with an explicit `u64` count
-(and retained `u32` count overloads). Prefer the two-argument forms. Direct
-callers must supply the correct group count, ensure every ID is less than
-that count, and satisfy the buffer/allocation size preconditions. These
-conditions are not checked; a wrong count can corrupt memory rather than
-return `RuntimeError`.
+`GroupMin` / `GroupMax` / `GroupAvg` forms with an explicit `u64` count
+(and retained `u32` count overloads). The count must exactly equal the
+required size (`max(ids) + 1`, or zero for empty IDs); extra slots are not
+accepted. Every ID must be less than that count.
+The built-in forms check this before calling the aggregation kernel;
+`UINT64_MAX` IDs, mismatched counts, and required sizes exceeding the input length
+skip the aggregation kernel and silently return an empty list (`{nullptr, 0}`).
+These checks do not record an error; `Execute` returns OK unless another
+operation reports an error. Argument expressions are still evaluated, and
+other computations and dependent callbacks continue. Dependent callbacks
+must tolerate empty lists, which cannot be distinguished from valid empty
+results. When these checks pass, list length mismatches still record a
+runtime error in the kernel. The size limit does not verify that IDs are
+contiguous and is not a byte-based memory quota.
+Allocation failures are not handled as recoverable runtime errors and may
+terminate the process.
+
+Counting remains a separate read-only call, with no per-element bounds
+checks in the aggregation loops. LLVM can share identical count calls for
+unchanged IDs across aggregates, including explicit `n = GroupCount(ids)`
+and inferred counts. Each public overload can be overridden independently;
+overriding `GroupCount` does not replace the built-in safety check or the
+inferred sizing operation. Custom aggregation overrides are responsible
+for their own validation. Internal count and kernel symbols cannot be
+called through `FunctionNode` or overridden. Previously saved artifacts
+that use the old Group kernel symbols must be recompiled.
 
 ## GroupIndex
 Assign each element in `keys` a dense 64-bit group id in first-appearance order, starting from 0. Duplicate keys get the same id, so the resulting `u64list` has the same length as `keys` and is the shared input of every other `Group*` function below.

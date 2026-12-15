@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-20 14:16:13
  * @Last Modified by: victorika
- * @Last Modified time: 2025-01-23 16:00:08
+ * @Last Modified time: 2026-12-14 17:22:25
  */
 #pragma once
 
@@ -39,6 +39,8 @@ class CodeGen : public Visitor {
   static Status ValueTypeToLLVMType(IRCodeGenContext &ctx, ValueType value_type, llvm::Type **llvm_type);
   static llvm::Attribute::AttrKind GetIntegerArgumentABIExtension(ValueType type);
   static llvm::Attribute::AttrKind GetIntegerReturnABIExtension(const llvm::Module &module, ValueType type);
+  static Status EmitFunctionCall(FunctionSignature sign, std::vector<llvm::Type *> types,
+                                 std::vector<llvm::Value *> args, IRCodeGenContext &ctx, llvm::Value **value);
 
  private:
   Status SolveBinaryOpNumericType(BinaryOPNode &binary_node, llvm::Value *lhs_value, llvm::Value *rhs_value);

@@ -77,11 +77,11 @@ Status CheckOverride(const FunctionSignature& sign, const FunctionStructure& rep
                                    TypeHelper::TypeToString(existing_sign.GetRetType()), " (got ",
                                    TypeHelper::TypeToString(sign.GetRetType()), ")");
   }
-  if (existing.func_type != replacement.func_type) {
-    return Status::InvalidArgument("cannot override function ", sign.ToString(),
-                                   ": function kind (C or LLVM intrinsic) must remain unchanged");
+  if (existing.internal_only) {
+    return Status::InvalidArgument("cannot override internal function ", sign.ToString());
   }
-  if (existing.needs_exec_ctx != replacement.needs_exec_ctx) {
+  if (existing.func_type == FunctionType::kCFunc && replacement.func_type == FunctionType::kCFunc &&
+      existing.needs_exec_ctx != replacement.needs_exec_ctx) {
     return Status::InvalidArgument("cannot override function ", sign.ToString(),
                                    ": implicit execution-context requirement must remain unchanged");
   }
@@ -166,6 +166,15 @@ Status FunctionRegistry::RegisterReadOnlyCFunc(const FunctionSignature& func_sig
   return RegisterFunc(func_sign, std::move(func_struct), allow_override);
 }
 
+Status FunctionRegistry::RegisterInternalReadOnlyCFunc(const FunctionSignature& func_sign, void* c_func_ptr) {
+  FunctionStructure func_struct;
+  func_struct.func_type = FunctionType::kCFunc;
+  func_struct.c_func_ptr = c_func_ptr;
+  func_struct.func_attr_setter = ReadOnlyFunctionAttributeSetter;
+  func_struct.internal_only = true;
+  return RegisterFunc(func_sign, std::move(func_struct));
+}
+
 Status FunctionRegistry::RegisterReadOnlyCFuncWithExecCtx(const FunctionSignature& func_sign, void* c_func_ptr,
                                                           bool allow_override) {
   FunctionStructure func_struct;
@@ -245,7 +254,7 @@ Status FunctionRegistry::RegisterCommutativeCFuncWithExecCtx(const FunctionSigna
 
 Status FunctionRegistry::GetFuncBySign(FunctionSignature& func_sign, FunctionStructure* func_struct) const {
   auto iter = signature2funcstruct_.find(func_sign);
-  if (iter == signature2funcstruct_.end()) {
+  if (iter == signature2funcstruct_.end() || iter->second.internal_only) {
     return Status::RuntimeError("function ", func_sign.ToString(), " not found");
   }
   func_sign.SetRetType(iter->first.GetRetType());

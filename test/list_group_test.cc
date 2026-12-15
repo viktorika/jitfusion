@@ -2,12 +2,13 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-14 13:51:01
+ * @Last Modified time: 2026-12-15 10:36:13
  */
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -855,14 +856,23 @@ TEST(ListGroupTest, GroupSumSugarEmpty) {
 TEST(ListGroupTest, GroupSumKernelNullEmptyInputs) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  FunctionSignature signature("GroupSum", {ValueType::kI32List, ValueType::kU64List, ValueType::kU32},
-                              ValueType::kI64List);
-  FunctionStructure function;
-  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
-  using SumFunc = I64ListStruct (*)(I32ListStruct, U64ListStruct, uint32_t, void *);
-  auto sum = reinterpret_cast<SumFunc>(function.c_func_ptr);
+  auto empty_values = +[]() { return I32ListStruct{nullptr, 0}; };
+  auto empty_ids = +[]() { return U64ListStruct{nullptr, 0}; };
+  ASSERT_TRUE(
+      registry->RegisterReadOnlyCFunc({"empty_values", {}, ValueType::kI32List}, reinterpret_cast<void *>(empty_values))
+          .ok());
+  ASSERT_TRUE(
+      registry->RegisterReadOnlyCFunc({"empty_ids", {}, ValueType::kU64List}, reinterpret_cast<void *>(empty_ids))
+          .ok());
   for (uint32_t distinct : {0U, 3U}) {
     SCOPED_TRACE(distinct);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<FunctionNode>("empty_values", std::vector<std::unique_ptr<ExecNode>>{}));
+    args.emplace_back(std::make_unique<FunctionNode>("empty_ids", std::vector<std::unique_ptr<ExecNode>>{}));
+    args.emplace_back(std::make_unique<ConstantValueNode>(distinct));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("GroupSum", std::move(args));
+    ExecEngine engine;
+    ASSERT_TRUE(engine.Compile(node, registry).ok());
     ExecContext ctx(4096);
     auto *probe = reinterpret_cast<int64_t *>(ctx.arena.Allocate(3 * sizeof(int64_t)));
     ASSERT_NE(probe, nullptr);
@@ -870,12 +880,9 @@ TEST(ListGroupTest, GroupSumKernelNullEmptyInputs) {
       probe[i] = -1;
     }
     ctx.arena.Reset();
-    const auto result = sum({nullptr, 0}, {nullptr, 0}, distinct, &ctx);
-    ASSERT_EQ(result.len, distinct);
-    ASSERT_EQ(result.data, distinct == 0 ? nullptr : probe);
-    for (uint32_t i = 0; i < result.len; ++i) {
-      EXPECT_EQ(result.data[i], 0);
-    }
+    RetType result;
+    ASSERT_TRUE(engine.Execute(ctx, nullptr, &result).ok());
+    EXPECT_TRUE(std::get<std::vector<int64_t>>(result).empty());
     EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
   }
 }
@@ -1408,14 +1415,23 @@ TEST(ListGroupTest, GroupAvgSugarEmpty) {
 TEST(ListGroupTest, GroupAvgKernelNullEmptyInputs) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  FunctionSignature signature("GroupAvg", {ValueType::kI32List, ValueType::kU64List, ValueType::kU32},
-                              ValueType::kF64List);
-  FunctionStructure function;
-  ASSERT_TRUE(registry->GetFuncBySign(signature, &function).ok());
-  using AvgFunc = F64ListStruct (*)(I32ListStruct, U64ListStruct, uint32_t, void *);
-  auto avg = reinterpret_cast<AvgFunc>(function.c_func_ptr);
+  auto empty_values = +[]() { return I32ListStruct{nullptr, 0}; };
+  auto empty_ids = +[]() { return U64ListStruct{nullptr, 0}; };
+  ASSERT_TRUE(
+      registry->RegisterReadOnlyCFunc({"empty_values", {}, ValueType::kI32List}, reinterpret_cast<void *>(empty_values))
+          .ok());
+  ASSERT_TRUE(
+      registry->RegisterReadOnlyCFunc({"empty_ids", {}, ValueType::kU64List}, reinterpret_cast<void *>(empty_ids))
+          .ok());
   for (uint32_t distinct : {0U, 3U}) {
     SCOPED_TRACE(distinct);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<FunctionNode>("empty_values", std::vector<std::unique_ptr<ExecNode>>{}));
+    args.emplace_back(std::make_unique<FunctionNode>("empty_ids", std::vector<std::unique_ptr<ExecNode>>{}));
+    args.emplace_back(std::make_unique<ConstantValueNode>(distinct));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("GroupAvg", std::move(args));
+    ExecEngine engine;
+    ASSERT_TRUE(engine.Compile(node, registry).ok());
     ExecContext ctx(4096);
     auto *probe = reinterpret_cast<double *>(ctx.arena.Allocate(3 * sizeof(double)));
     ASSERT_NE(probe, nullptr);
@@ -1423,12 +1439,10 @@ TEST(ListGroupTest, GroupAvgKernelNullEmptyInputs) {
       probe[i] = 1.0;
     }
     ctx.arena.Reset();
-    const auto result = avg({nullptr, 0}, {nullptr, 0}, distinct, &ctx);
-    ASSERT_EQ(result.len, distinct);
-    ASSERT_EQ(result.data, distinct == 0 ? nullptr : probe);
-    for (uint32_t i = 0; i < result.len; ++i) {
-      EXPECT_TRUE(std::isnan(result.data[i]));
-    }
+    RetType result;
+    ASSERT_TRUE(engine.Execute(ctx, nullptr, &result).ok());
+    const auto &values = std::get<std::vector<double>>(result);
+    EXPECT_TRUE(values.empty());
     EXPECT_FALSE(ctx.HasErrors()) << ctx.GetErrorMessage();
   }
 }
@@ -1564,6 +1578,244 @@ TEST(ListGroupTest, GroupAvgSugarLenMismatchReturnsError) {
   EXPECT_FALSE(st.ok());
   EXPECT_NE(st.ToString().find("GroupAvg"), std::string::npos);
   EXPECT_NE(st.ToString().find("len mismatch"), std::string::npos);
+}
+
+namespace {
+
+std::unique_ptr<ExecNode> MakeCheckedGroupCall(const std::string &name, const std::vector<uint64_t> &ids,
+                                               std::optional<uint64_t> count, bool narrow = false,
+                                               bool explicit_context = false) {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>(ids.size(), 10)));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(ids));
+  if (count) {
+    if (narrow) {
+      args.emplace_back(std::make_unique<ConstantValueNode>(static_cast<uint32_t>(*count)));
+    } else {
+      args.emplace_back(std::make_unique<ConstantValueNode>(*count));
+    }
+  }
+  if (explicit_context) {
+    args.emplace_back(std::make_unique<ExecContextNode>());
+  }
+  return std::make_unique<FunctionNode>(name, std::move(args));
+}
+
+void CheckEmptyGroupResult(const std::string &name, const RetType &result) {
+  if (name == "GroupSum") {
+    EXPECT_TRUE(std::get<std::vector<int64_t>>(result).empty());
+  } else if (name == "GroupAvg") {
+    EXPECT_TRUE(std::get<std::vector<double>>(result).empty());
+  } else {
+    EXPECT_TRUE(std::get<std::vector<int32_t>>(result).empty());
+  }
+}
+
+}  // namespace
+
+TEST(ListGroupTest, InvalidCountsSkipEveryKernelWithBothWidthsAndContextForms) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (bool narrow : {false, true}) {
+      for (bool explicit_context : {false, true}) {
+        for (uint64_t count : {uint64_t{0}, uint64_t{1}, uint64_t{3}}) {
+          SCOPED_TRACE(count);
+          auto node = MakeCheckedGroupCall(name, {0, 1, 0}, count, narrow, explicit_context);
+          ExecEngine engine;
+          auto status = engine.Compile(node, registry);
+          ASSERT_TRUE(status.ok()) << status.ToString();
+          RetType result;
+          status = engine.Execute(nullptr, &result);
+          ASSERT_TRUE(status.ok()) << status.ToString();
+          ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult(name, result));
+        }
+      }
+    }
+  }
+}
+
+TEST(ListGroupTest, CountOverflowAndOversizedCountsSkipEveryKernel) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const auto max = std::numeric_limits<uint64_t>::max();
+  for (const std::string name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (int case_index : {0, 1, 2}) {
+      const std::optional<uint64_t> count = case_index == 0 ? std::nullopt : std::optional<uint64_t>{max};
+      auto root = MakeCheckedGroupCall(name, {case_index == 2 ? 0 : max}, count);
+      ExecEngine engine;
+      auto status = engine.Compile(root, registry);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      RetType result;
+      status = engine.Execute(nullptr, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult(name, result));
+    }
+  }
+}
+
+TEST(ListGroupTest, CountOverflowWithZeroExplicitCountSkipsEveryKernel) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (bool narrow : {false, true}) {
+      for (bool explicit_context : {false, true}) {
+        auto root = MakeCheckedGroupCall(name, {std::numeric_limits<uint64_t>::max()}, 0, narrow, explicit_context);
+        ExecEngine engine;
+        ASSERT_TRUE(engine.Compile(root, registry).ok());
+        RetType result;
+        ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+        ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult(name, result));
+      }
+    }
+  }
+}
+
+TEST(ListGroupTest, IDsExceedingInputLengthSkipEveryKernel) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (const std::vector<uint64_t> &ids : {std::vector<uint64_t>{0, 2}, std::vector<uint64_t>{1000000000},
+                                             std::vector<uint64_t>{std::numeric_limits<uint64_t>::max() - 1}}) {
+      SCOPED_TRACE(ids.back());
+      for (const std::optional<uint64_t> count : {std::optional<uint64_t>{}, std::optional<uint64_t>{ids.back() + 1}}) {
+        auto root = MakeCheckedGroupCall(name, ids, count);
+        ExecEngine engine;
+        ASSERT_TRUE(engine.Compile(root, registry).ok());
+        RetType result;
+        ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+        ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult(name, result));
+      }
+    }
+  }
+}
+
+TEST(ListGroupTest, SparseIDsWithinInputLengthRemainSupported) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string name : {"GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (const std::optional<uint64_t> count : {std::optional<uint64_t>{}, std::optional<uint64_t>{3}}) {
+      auto root = MakeCheckedGroupCall(name, {0, 2, 0}, count);
+      ExecEngine engine;
+      ASSERT_TRUE(engine.Compile(root, registry).ok());
+      RetType result;
+      ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+      if (name == "GroupSum") {
+        EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{20, 0, 10}));
+      } else if (name == "GroupAvg") {
+        const auto &values = std::get<std::vector<double>>(result);
+        ASSERT_EQ(values.size(), 3);
+        EXPECT_EQ(values[0], 10);
+        EXPECT_EQ(values[2], 10);
+        EXPECT_TRUE(std::isnan(values[1]));
+      } else {
+        const auto seed =
+            name == "GroupMax" ? std::numeric_limits<int32_t>::lowest() : std::numeric_limits<int32_t>::max();
+        EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, seed, 10}));
+      }
+    }
+  }
+}
+
+TEST(ListGroupTest, InternalGroupFunctionsCannotBeCalledOrOverridden) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto node = MakeCheckedGroupCall("__GroupSum", {0}, 1, false, true);
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+  const auto count = +[](U64ListStruct) { return uint64_t{0}; };
+  status = registry->RegisterReadOnlyCFunc({"__GroupCount", {ValueType::kU64List}, ValueType::kU64},
+                                           reinterpret_cast<void *>(count), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("cannot override internal function"), std::string::npos);
+  auto aggregate = +[](I32ListStruct, U64ListStruct, uint64_t, void *) { return I64ListStruct{nullptr, 0}; };
+  status = registry->RegisterReadOnlyCFunc(
+      {"__GroupSum", {ValueType::kI32List, ValueType::kU64List, ValueType::kU64, ValueType::kPtr}, ValueType::kI64List},
+      reinterpret_cast<void *>(aggregate), true);
+  EXPECT_FALSE(status.ok());
+}
+
+TEST(ListGroupTest, PublicGroupCountOverrideCannotBypassBoundsCheck) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto count = +[](U64ListStruct) { return uint64_t{1}; };
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"GroupCount", {ValueType::kU64List}, ValueType::kU64},
+                                          reinterpret_cast<void *>(count), true)
+                  .ok());
+  auto node = MakeCheckedGroupCall("GroupSum", {0, 1}, std::nullopt);
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{10, 10}));
+  node = MakeCheckedGroupCall("GroupSum", {0, 1}, 1);
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult("GroupSum", result));
+}
+
+TEST(ListGroupTest, PublicGroupKernelCanBeOverriddenByCFunctionWithContext) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto sum = +[](I32ListStruct values, U64ListStruct, uint64_t count, void *context) {
+    auto *exec_ctx = static_cast<ExecContext *>(context);
+    auto *result = reinterpret_cast<int64_t *>(exec_ctx->arena.Allocate(sizeof(int64_t)));
+    *result = values.data[0] + count;
+    return I64ListStruct{result, 1};
+  };
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFuncWithExecCtx(
+                      {"GroupSum", {ValueType::kI32List, ValueType::kU64List, ValueType::kU64}, ValueType::kI64List},
+                      reinterpret_cast<void *>(sum), true)
+                  .ok());
+  for (bool explicit_context : {false, true}) {
+    auto node = MakeCheckedGroupCall("GroupSum", {0}, 1, false, explicit_context);
+    ExecEngine engine;
+    auto status = engine.Compile(node, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+    EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{11}));
+  }
+}
+
+TEST(ListGroupTest, CheckedGroupSaveLoadPreservesValidAndInvalidBranches) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (uint64_t count : {uint64_t{1}, uint64_t{2}}) {
+    auto node = MakeCheckedGroupCall("GroupSum", {0, 1}, count);
+    ExecEngineOption option;
+    option.enable_save_compiled = true;
+    ExecEngine source(option);
+    ASSERT_TRUE(source.Compile(node, registry).ok());
+    std::string bytes;
+    ASSERT_TRUE(source.SaveCompiled(&bytes).ok());
+    std::unique_ptr<FunctionRegistry> load_registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&load_registry).ok());
+    auto wrong_count = +[](U64ListStruct) { return uint64_t{0}; };
+    ASSERT_TRUE(load_registry
+                    ->RegisterReadOnlyCFunc({"GroupCount", {ValueType::kU64List}, ValueType::kU64},
+                                            reinterpret_cast<void *>(wrong_count), true)
+                    .ok());
+    ExecEngine loaded;
+    ASSERT_TRUE(loaded.LoadCompiled(bytes, load_registry).ok());
+    RetType result;
+    auto status = loaded.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    if (count == 2) {
+      EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{10, 10}));
+    } else {
+      ASSERT_NO_FATAL_FAILURE(CheckEmptyGroupResult("GroupSum", result));
+    }
+  }
 }
 
 }  // namespace jitfusion

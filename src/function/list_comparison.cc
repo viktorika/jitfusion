@@ -1191,37 +1191,22 @@ Status InitFilterByBitmapFunc(FunctionRegistry *reg, ValueType count_type) {
 
 llvm::Value *EmitFilterByBitmapSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
                                      const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *list_value = arg_llvm_value_list.at(0);
   auto *bitmap_value = arg_llvm_value_list.at(1);
-  auto *exec_context_value = ctx.entry_function->getArg(1);
-  auto *list_llvm_type = arg_llvm_type_list.at(0);
-
-  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
-  auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  auto *u8list_llvm_type = ctx.complex_type.u8list_type;
-
-  // CountBits(bitmap) -> u64
-  FunctionSignature count_bits_sign("CountBits", {ValueType::kU8List}, ValueType::kU64);
-  auto *count_bits_func_type = llvm::FunctionType::get(i64_ty, {u8list_llvm_type}, false);
-  llvm::FunctionCallee count_bits_callee =
-      ctx.module.getOrInsertFunction(count_bits_sign.ToString(), count_bits_func_type);
-  llvm::Value *bits_cnt_value = ctx.builder.CreateCall(count_bits_callee, {bitmap_value}, "bits_cnt");
-
-  // FilterByBitmap is registered via RegisterReadOnlyCFuncWithExecCtx, which
-  // exposes two signatures: the modern (no-ctx) one for resolution and a
-  // legacy ctx-bearing one whose ToString() is what MappingToJIT actually
-  // publishes as a JIT symbol. Use the *legacy* name here so the IR-level
-  // declaration we emit matches MappingToJIT's symbol exactly, mirroring
-  // the FunctionNode codegen path that auto-injects exec_ctx and emits
-  // calls under the ctx-bearing name.
-  FunctionSignature filter_sign("FilterByBitmap",
-                                {sign.GetParamTypes().at(0), ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
-                                sign.GetRetType());
-  auto *filter_func_type =
-      llvm::FunctionType::get(list_llvm_type, {list_llvm_type, u8list_llvm_type, i64_ty, ptr_ty}, false);
-  llvm::FunctionCallee filter_callee = ctx.module.getOrInsertFunction(filter_sign.ToString(), filter_func_type);
-  return ctx.builder.CreateCall(filter_callee, {list_value, bitmap_value, bits_cnt_value, exec_context_value},
-                                "filter_by_bitmap");
+  llvm::Value *count = nullptr;
+  auto status = CodeGen::EmitFunctionCall({"CountBits", {ValueType::kU8List}, ValueType::kU64},
+                                          {bitmap_value->getType()}, {bitmap_value}, ctx, &count);
+  if (!status.ok()) {
+    return nullptr;
+  }
+  auto *context = ctx.entry_function->getArg(1);
+  FunctionSignature kernel("FilterByBitmap",
+                           {sign.GetParamTypes().at(0), ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
+                           sign.GetRetType());
+  llvm::Value *result = nullptr;
+  status = CodeGen::EmitFunctionCall(
+      kernel, {arg_llvm_type_list.at(0), bitmap_value->getType(), count->getType(), context->getType()},
+      {arg_llvm_value_list.at(0), bitmap_value, count, context}, ctx, &result);
+  return status.ok() ? result : nullptr;
 }
 
 Status InitFilterByBitmapSugarFunc(FunctionRegistry *reg) {
