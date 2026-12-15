@@ -15,14 +15,25 @@ env:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-22.04
+    name: Build and Test (${{ matrix.arch }}, ${{ matrix.build_type }})
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        build_type: [Release]
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+            build_type: Release
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+            build_type: Release
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify Runner Architecture
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
 
       - name: Cache LLVM apt packages
         id: cache-llvm
@@ -34,7 +45,7 @@ jobs:
             /usr/bin/clang++-19
             /usr/bin/llvm-config-19
             /usr/bin/clang-tidy-19
-          key: llvm-${{ env.LLVM_VERSION }}-${{ env.CACHE_VERSION }}-tidy
+          key: llvm-${{ runner.arch }}-${{ env.LLVM_VERSION }}-${{ env.CACHE_VERSION }}-tidy
 
       - name: Install LLVM 19
         if: steps.cache-llvm.outputs.cache-hit != 'true'
@@ -56,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /usr/lib/libgtest*.a
-          key: gtest-${{ env.CACHE_VERSION }}
+          key: gtest-${{ runner.arch }}-${{ env.CACHE_VERSION }}
 
       - name: Install GTest
         if: steps.cache-gtest.outputs.cache-hit != 'true'
@@ -87,9 +98,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-release-${{ github.sha }}
+          key: ccache-release-${{ runner.arch }}-${{ github.sha }}
           restore-keys: |
-            ccache-release-
+            ccache-release-${{ runner.arch }}-
 
       - name: Setup ccache
         run: |
