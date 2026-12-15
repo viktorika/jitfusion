@@ -2,11 +2,15 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-14 11:36:25
+ * @Last Modified time: 2026-12-15 14:47:33
  */
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
+#include <utility>
+#include <vector>
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "function_registry.h"
@@ -15,6 +19,89 @@
 #include "type.h"
 
 using namespace jitfusion;
+
+namespace {
+
+template <typename T>
+class ListDivisionTest : public ::testing::Test {
+ protected:
+  void SetUp() override { ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry_).ok()); }
+
+  static uint64_t ValueBits(T value) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(T));
+    return bits;
+  }
+
+  void CheckDivision(T numerator, T denominator, size_t length, FPMathMode mode = FPMathMode::kStrict) {
+    SCOPED_TRACE(length);
+    SCOPED_TRACE(static_cast<int>(mode));
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<T>(length, numerator)));
+    args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<T>(length, denominator)));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("ListDiv", std::move(args));
+    ExecEngineOption option;
+    option.fp_math_mode = mode;
+    ExecEngine engine(option);
+    auto status = engine.Compile(node, registry_);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = engine.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(std::holds_alternative<std::vector<T>>(result));
+    const auto& values = std::get<std::vector<T>>(result);
+    ASSERT_EQ(values.size(), length);
+    const T expected = numerator / denominator;
+    for (size_t i = 0; i < values.size(); ++i) {
+      SCOPED_TRACE(i);
+      if (std::isnan(expected)) {
+        EXPECT_TRUE(std::isnan(values[i]));
+      } else {
+        EXPECT_EQ(ValueBits(values[i]), ValueBits(expected)) << "actual=" << values[i] << ", expected=" << expected;
+      }
+    }
+  }
+
+  std::unique_ptr<FunctionRegistry> registry_;
+};
+
+using ListDivisionTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(ListDivisionTest, ListDivisionTypes);
+
+TYPED_TEST(ListDivisionTest, RoundingMatchesScalarAtEveryLength) {
+  for (size_t length : {0U, 1U, 3U, 4U, 5U, 8U, 9U, 65U}) {
+    for (auto mode : {FPMathMode::kStrict, FPMathMode::kFast}) {
+      ASSERT_NO_FATAL_FAILURE(this->CheckDivision(TypeParam{5}, TypeParam{3}, length, mode));
+    }
+  }
+}
+
+TYPED_TEST(ListDivisionTest, SpecialValuesMatchScalar) {
+  using T = TypeParam;
+  const T infinity = std::numeric_limits<T>::infinity();
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const std::vector<std::pair<T, T>> inputs{{T{0}, T{3}},      {-T{0}, T{3}},        {T{1}, T{0}},     {T{-1}, T{0}},
+                                            {T{1}, -T{0}},     {T{0}, T{0}},         {T{1}, infinity}, {infinity, T{2}},
+                                            {-infinity, T{2}}, {infinity, infinity}, {nan, T{1}},      {T{1}, nan}};
+  for (const auto& [numerator, denominator] : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckDivision(numerator, denominator, 65));
+  }
+}
+
+TYPED_TEST(ListDivisionTest, ExtremeFiniteValuesMatchScalar) {
+  using T = TypeParam;
+  const T minimum = std::numeric_limits<T>::min();
+  const T maximum = std::numeric_limits<T>::max();
+  const T subnormal = std::numeric_limits<T>::denorm_min();
+  const std::vector<std::pair<T, T>> inputs{{minimum, minimum}, {maximum, maximum}, {subnormal, subnormal},
+                                            {T{1}, maximum},    {maximum, T{2}},    {minimum, T{2}},
+                                            {subnormal, T{1}},  {maximum, minimum}};
+  for (const auto& [numerator, denominator] : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckDivision(numerator, denominator, 65));
+  }
+}
+
+}  // namespace
 
 TEST(FunctionTest, ListAddTest1) {
   std::vector<uint8_t> data = {1, 2, 3, 4};
