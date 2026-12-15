@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "exec_engine.h"
@@ -78,7 +79,7 @@ class ListMathSpecialValuesTest : public ::testing::Test {
 
   void CheckRepeatedInput(const char* name, T input, T (*scalar)(T)) {
     SCOPED_TRACE(input);
-    // Common SIMD widths divide 64, so the final element takes the scalar tail.
+    // For SIMD kernels, common widths divide 64, so the final element takes the scalar tail.
     CheckFunction(name, std::vector<T>(65, input), scalar);
   }
 
@@ -115,6 +116,34 @@ TYPED_TEST(ListMathSpecialValuesTest, ExpHandlesExtremeFiniteInputs) {
   for (T input : inputs) {
     ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
   }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpNearOverflowMatchesScalarAtEveryLength) {
+  using T = TypeParam;
+  const T input = std::is_same_v<T, float> ? T{88.5} : T{709.5};
+  ASSERT_TRUE(std::isfinite(std::exp(input)));
+  for (size_t length : {0U, 1U, 3U, 4U, 5U, 8U, 9U, 65U}) {
+    SCOPED_TRACE(length);
+    ASSERT_NO_FATAL_FAILURE(
+        this->CheckFunction("ListExp", std::vector<T>(length, input), static_cast<T (*)(T)>(std::exp)));
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpOverflowBoundaryMatchesScalar) {
+  using T = TypeParam;
+  const T boundary = std::log(std::numeric_limits<T>::max());
+  const std::array<T, 3> inputs{
+      {std::nextafter(boundary, T{0}), boundary, std::nextafter(boundary, std::numeric_limits<T>::infinity())}};
+  for (T input : inputs) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
+  }
+}
+
+TYPED_TEST(ListMathSpecialValuesTest, ExpUnderflowMatchesScalar) {
+  using T = TypeParam;
+  const T input = std::log(std::numeric_limits<T>::min()) - T{1};
+  ASSERT_EQ(std::fpclassify(std::exp(input)), FP_SUBNORMAL);
+  ASSERT_NO_FATAL_FAILURE(this->CheckRepeatedInput("ListExp", input, static_cast<T (*)(T)>(std::exp)));
 }
 
 TYPED_TEST(ListMathSpecialValuesTest, ExpPreservesNormalLanesInExceptionalBatches) {

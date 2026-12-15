@@ -377,34 +377,9 @@ ResultType ListExp(ListType a, void *exec_context) {
   result.data = reinterpret_cast<typename ResultType::CElementType *>(
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ResultType::CElementType)));
   result.len = a.len;
-#ifdef HAS_XSIMD
-  using batch_type = xs::batch<typename ResultType::CElementType, xs::default_arch>;
-  constexpr std::size_t kBatchSize = batch_type::size;
-  const auto limit = xs::constants::maxlog<batch_type>();
-  auto vec_size = a.len - (a.len % kBatchSize);
-  for (std::size_t i = 0; i < vec_size; i += kBatchSize) {
-    auto a_vec = batch_type::load_unaligned(a.data + i);
-    batch_type exp_vec;
-    if (xs::all(xs::abs(a_vec) <= limit)) {
-      exp_vec = xs::exp(a_vec);
-    } else {
-      // Bound inputs before xsimd's internal floating-point-to-integer conversion.
-      const auto nan = xs::isnan(a_vec);
-      auto bounded = xs::min(xs::max(a_vec, -limit), limit);
-      bounded = xs::select(nan, batch_type(0), bounded);
-      exp_vec = xs::exp(bounded);
-      exp_vec = xs::select(nan, a_vec, exp_vec);
-    }
-    exp_vec.store_unaligned(result.data + i);
-  }
-  for (std::size_t i = vec_size; i < a.len; ++i) {
-    result.data[i] = std::exp(a.data[i]);
-  }
-#else
   for (uint64_t i = 0; i < a.len; i++) {
     result.data[i] = std::exp(a.data[i]);
   }
-#endif
   return result;
 }
 
