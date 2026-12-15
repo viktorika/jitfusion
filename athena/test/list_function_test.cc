@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-15 12:43:39
+ * @Last Modified time: 2026-12-15 12:52:16
  */
 #include <limits>
 #include <sstream>
@@ -311,9 +311,8 @@ TEST(ListFunctionTest, LookupHelpersCannotBeNamedInDSL) {
 }
 
 TEST(ListFunctionTest, LookupCallsShareInternalTableBuild) {
-  for (const std::string setup :
-       {"keys = [30, 10]; a = [10, 20]; b = [30, 40];",
-        "keys = [\"thirty\", \"ten\"]; a = [\"ten\", \"twenty\"]; b = [\"thirty\", \"forty\"];"}) {
+  for (const std::string setup : {"keys = [30, 10]; a = [10, 20]; b = [30, 40];",
+                                  R"(keys = ["thirty", "ten"]; a = ["ten", "twenty"]; b = ["thirty", "forty"];)"}) {
     SCOPED_TRACE(setup);
     std::unique_ptr<FunctionRegistry> registry;
     ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
