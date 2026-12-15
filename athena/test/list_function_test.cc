@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-15 10:52:34
+ * @Last Modified time: 2026-12-15 12:43:39
  */
 #include <limits>
 #include <sstream>
@@ -197,8 +197,8 @@ TEST(ListFunctionTest, BitmapOverridesOnlyAffectTheirExactSignatures) {
   RetType result;
   ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 20, 30}));
-  for (const std::string code : {"FilterByBitmap([10, 20, 30], [5u8]);",
-                                 "FilterByBitmap([10, 20, 30], [5u8], 2u64);"}) {
+  for (const std::string code :
+       {"FilterByBitmap([10, 20, 30], [5u8]);", "FilterByBitmap([10, 20, 30], [5u8], 2u64);"}) {
     SCOPED_TRACE(code);
     status = expression.Compile(code, registry);
     ASSERT_TRUE(status.ok()) << status.ToString();
@@ -249,7 +249,8 @@ TEST(ListFunctionTest, InvalidBitmapCountDoesNotStopUnrelatedComputation) {
   AthenaExpression expression;
   auto status = expression.Compile(
       "bad = FilterByBitmap([10, 20, 30], [5u8], 0u32); "
-      "store_len(entry_arg, Len(bad) + 7u64); FilterByBitmap([10, 20, 30], [5u8]);", registry);
+      "store_len(entry_arg, Len(bad) + 7u64); FilterByBitmap([10, 20, 30], [5u8]);",
+      registry);
   ASSERT_TRUE(status.ok()) << status.ToString();
   uint64_t stored = 0;
   RetType result;
@@ -271,31 +272,78 @@ TEST(ListFunctionTest, CheckedBitmapFilterWorksInsideConditionalExpressions) {
   }
 }
 
-TEST(ListFunctionTest, LookupSugarUsesIntrinsicHelperOverrides) {
+TEST(ListFunctionTest, LookupInternalHelpersCannotBeOverridden) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
-  ASSERT_TRUE(registry
-                  ->RegisterLLVMIntrinicFunc(
-                      {"__BuildLookupTableInt", {ValueType::kI32List, ValueType::kPtr}, ValueType::kPtr},
-                      [](const auto&, const auto&, const auto& args, auto&) { return args[1]; }, true)
-                  .ok());
-  ASSERT_TRUE(
-      registry
-          ->RegisterLLVMIntrinicFunc(
-              {"__LookupTableInt", {ValueType::kI32List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List},
-              [](const auto&, const auto&, const auto& args, jitfusion::IRCodeGenContext& ctx) {
-                auto* value = llvm::Constant::getNullValue(ctx.complex_type.u64list_type);
-                return ctx.builder.CreateInsertValue(value, ctx.builder.CreateExtractValue(args[0], 1), 1);
-              },
-              true)
-          .ok());
-  // Len inspects only the size, not this synthetic helper's null data field.
+  for (const auto& signature :
+       {FunctionSignature("__BuildLookupTableInt", {ValueType::kI32List, ValueType::kPtr}, ValueType::kPtr),
+        FunctionSignature("__LookupTableInt", {ValueType::kI32List, ValueType::kPtr, ValueType::kPtr},
+                          ValueType::kU64List)}) {
+    auto status = registry->RegisterLLVMIntrinicFunc(
+        signature, [](const auto&, const auto&, const auto&, auto&) { return static_cast<llvm::Value*>(nullptr); },
+        true);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("cannot override internal function"), std::string::npos);
+  }
   AthenaExpression expression;
-  auto status = expression.Compile("Len(ListLookupIndex([10], [20]));", registry);
+  auto status = expression.Compile("ListLookupIndex([10, 20, 30], [30, 10]);", registry);
   ASSERT_TRUE(status.ok()) << status.ToString();
   RetType result;
   ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
-  EXPECT_EQ(std::get<uint64_t>(result), 1);
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result),
+            (std::vector<uint64_t>{1, std::numeric_limits<uint64_t>::max(), 0}));
+}
+
+TEST(ListFunctionTest, LookupHelpersCannotBeNamedInDSL) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::string code :
+       {"__BuildLookupTableInt([10]);", "__BuildLookupTableInt([10], exec_ctx);", "__LookupTableInt([10], entry_arg);",
+        "__LookupTableInt([10], entry_arg, exec_ctx);", "__BuildLookupTableString([\"one\"]);",
+        "__BuildLookupTableString([\"one\"], exec_ctx);", "__LookupTableString([\"one\"], entry_arg);",
+        "__LookupTableString([\"one\"], entry_arg, exec_ctx);"}) {
+    SCOPED_TRACE(code);
+    AthenaExpression expression;
+    const auto status = expression.Compile(code, registry);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("invalid character '_'"), std::string::npos) << status.ToString();
+  }
+}
+
+TEST(ListFunctionTest, LookupCallsShareInternalTableBuild) {
+  for (const std::string setup :
+       {"keys = [30, 10]; a = [10, 20]; b = [30, 40];",
+        "keys = [\"thirty\", \"ten\"]; a = [\"ten\", \"twenty\"]; b = [\"thirty\", \"forty\"];"}) {
+    SCOPED_TRACE(setup);
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    athena::ExecEngineOption option;
+    option.dump_ir = true;
+    AthenaExpression expression(option);
+    const auto status = expression.Compile(setup + " ListLookupIndex(a, keys) + ListLookupIndex(b, keys);", registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+    const auto miss = std::numeric_limits<uint64_t>::max();
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{1, miss, 0, miss}));
+    std::istringstream ir{std::string(expression.GetIRCode())};
+    std::string line;
+    size_t build_calls = 0;
+    size_t lookup_calls = 0;
+    while (std::getline(ir, line)) {
+      if (line.find("call ") == std::string::npos) {
+        continue;
+      }
+      if (line.find("__BuildLookupTable") != std::string::npos) {
+        ++build_calls;
+      }
+      if (line.find("__LookupTable") != std::string::npos) {
+        ++lookup_calls;
+      }
+    }
+    EXPECT_EQ(build_calls, 1) << expression.GetIRCode();
+    EXPECT_EQ(lookup_calls, 2) << expression.GetIRCode();
+  }
 }
 
 TEST(ListFunctionTest, Test1) {

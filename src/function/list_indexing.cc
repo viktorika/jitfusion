@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-06 11:15:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-05-11 16:30:32
+ * @Last Modified time: 2026-12-15 12:41:57
  */
 #include <algorithm>
 #include <cmath>
@@ -17,6 +17,7 @@
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "numeric_key.h"
 #include "status.h"
 #include "type.h"
@@ -91,11 +92,7 @@ U64ListStruct LookupTableString(StringListStruct a, void *table_ptr, void *exec_
   return result;
 }
 
-// Internal symbol names exposed on FunctionRegistry. They are not meant
-// to be invoked directly from user expressions (the user-facing API is
-// `ListLookupIndex`); the lowering function below references them via
-// these exact names, and `MappingToJIT` resolves the names to the C
-// pointers registered alongside.
+// Protected symbols used only by ListLookupIndex lowering and JIT linking.
 constexpr const char *kBuildIntName = "__BuildLookupTableInt";
 constexpr const char *kBuildStringName = "__BuildLookupTableString";
 constexpr const char *kLookupIntName = "__LookupTableInt";
@@ -103,17 +100,9 @@ constexpr const char *kLookupStringName = "__LookupTableString";
 
 bool IsStringListType(ValueType v) { return v == ValueType::kStringList; }
 
-// Lowering for the user-facing ListLookupIndex(a, b). The user-visible
-// signature does NOT include exec_ctx — the helper functions it lowers to
-// are registered via RegisterReadOnlyCFuncWithExecCtx, meaning their C
-// implementations consume a trailing void* ctx but the registry view of
-// the signature does not advertise it. We pull ctx from entry_function's
-// arg(1) ourselves and append it to each call site, so the emitted LLVM
-// `Function` types still match the C ABI (N+1 args, last one ptr).
-//
-// Two readonly C calls are emitted: one to build the hash table over `b`,
-// one to probe the table with `a`. LLVM CSE merges the BuildLookupTable_*
-// call across multiple ListLookupIndex sites that share the same `b`.
+// Emit the full C signatures directly: ordinary function lookup rejects
+// these internal entries. Read-only attributes allow LLVM to share table
+// builds across ListLookupIndex calls with the same `b` and execution context.
 llvm::Value *CodegenListLookupIndex(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_types,
                                     const std::vector<llvm::Value *> &args, IRCodeGenContext &ctx) {
   // sign.GetParamTypes() = {KList, KList}; args[0]=a, args[1]=b.
@@ -126,16 +115,17 @@ llvm::Value *CodegenListLookupIndex(const FunctionSignature &sign, const std::ve
   FunctionSignature build_sign(build_name, {list_vt, ValueType::kPtr}, ValueType::kPtr);
   FunctionSignature lookup_sign(lookup_name, {list_vt, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List);
   auto *exec_ctx = ctx.entry_function->getArg(1);
-  llvm::Value *table = nullptr;
-  auto status =
-      CodeGen::EmitFunctionCall(build_sign, {arg_types[1], exec_ctx->getType()}, {args[1], exec_ctx}, ctx, &table);
-  if (!status.ok()) {
+  llvm::Type *result_type = nullptr;
+  if (!CodeGen::ValueTypeToLLVMType(ctx, sign.GetRetType(), &result_type).ok()) {
     return nullptr;
   }
-  llvm::Value *result = nullptr;
-  status = CodeGen::EmitFunctionCall(lookup_sign, {arg_types[0], table->getType(), exec_ctx->getType()},
-                                     {args[0], table, exec_ctx}, ctx, &result);
-  return status.ok() ? result : nullptr;
+  auto *build_type = llvm::FunctionType::get(exec_ctx->getType(), {arg_types[1], exec_ctx->getType()}, false);
+  auto build_callee = ctx.module.getOrInsertFunction(build_sign.ToString(), build_type);
+  auto *table = ctx.builder.CreateCall(build_callee, {args[1], exec_ctx}, "lookup_table");
+  auto *lookup_type =
+      llvm::FunctionType::get(result_type, {arg_types[0], table->getType(), exec_ctx->getType()}, false);
+  auto lookup_callee = ctx.module.getOrInsertFunction(lookup_sign.ToString(), lookup_type);
+  return ctx.builder.CreateCall(lookup_callee, {args[0], table, exec_ctx}, "lookup_result");
 }
 
 template <typename KList>
@@ -290,81 +280,82 @@ U64ListStruct Bucketize(ListType values, ListType boundaries, void *exec_context
 }
 
 Status InitListLookupIndexFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kU8List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<U8ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kU8List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kU8List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<U8ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kU8List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<U8ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kI8List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<I8ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kI8List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kI8List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<I8ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kI8List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<I8ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kU16List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<U16ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kU16List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kU16List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<U16ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kU16List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<U16ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kI16List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<I16ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kI16List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kI16List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<I16ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kI16List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<I16ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kU32List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<U32ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kU32List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kU32List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<U32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kU32List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<U32ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kI32List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<I32ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kI32List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kI32List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<I32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kI32List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<I32ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kU64List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<U64ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kU64List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kU64List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<U64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kU64List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<U64ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kI64List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<I64ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kI64List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kI64List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<I64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kI64List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<I64ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kF32List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<F32ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kF32List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kF32List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<F32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kF32List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<F32ListStruct>)));
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature(kBuildIntName, {ValueType::kF64List}, ValueType::kPtr),
-                                            reinterpret_cast<void *>(BuildLookupTableInt<F64ListStruct>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupIntName, {ValueType::kF64List, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildIntName, {ValueType::kF64List, ValueType::kPtr}, ValueType::kPtr),
+      reinterpret_cast<void *>(BuildLookupTableInt<F64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupIntName, {ValueType::kF64List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableInt<F64ListStruct>)));
 
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kBuildStringName, {ValueType::kStringList}, ValueType::kPtr),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kBuildStringName, {ValueType::kStringList, ValueType::kPtr}, ValueType::kPtr),
       reinterpret_cast<void *>(BuildLookupTableString)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature(kLookupStringName, {ValueType::kStringList, ValueType::kPtr}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(
+      FunctionSignature(kLookupStringName, {ValueType::kStringList, ValueType::kPtr, ValueType::kPtr},
+                        ValueType::kU64List),
       reinterpret_cast<void *>(LookupTableString)));
 
   for (ValueType vt : {ValueType::kU8List, ValueType::kI8List, ValueType::kU16List, ValueType::kI16List,
