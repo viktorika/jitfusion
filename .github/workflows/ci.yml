@@ -61,6 +61,14 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/clang-tidy clang-tidy /usr/bin/clang-tidy-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
+
+      - name: Verify LLVM Toolchain
+        run: |
+          /usr/bin/clang++-${{ env.LLVM_VERSION }} --version
+          version=$(/usr/bin/llvm-config-${{ env.LLVM_VERSION }} --version)
+          echo "LLVM version: $version"
+          test "${version%%.*}" = "${{ env.LLVM_VERSION }}"
 
       - name: Cache GTest
         id: cache-gtest
@@ -113,8 +121,9 @@ jobs:
         run: |
           cmake -B build \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DHAS_XSIMD=ON
@@ -138,7 +147,8 @@ jobs:
         run: |
           cmake -S examples -B examples-out \
             -DCMAKE_PREFIX_PATH="${{ runner.temp }}/jitfusion-install" \
-            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
 
@@ -193,6 +203,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-19 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -245,8 +256,9 @@ jobs:
         run: |
           cmake -B build \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DSANITIZER=${{ matrix.sanitizer }} \
             -DHAS_XSIMD=ON
@@ -296,6 +308,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/clang-tidy clang-tidy /usr/bin/clang-tidy-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -332,8 +345,9 @@ jobs:
       - name: Configure CMake (for compile_commands.json)
         run: |
           cmake -B build \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DHAS_XSIMD=ON
@@ -380,6 +394,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-19 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -466,6 +481,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/llvm-profdata llvm-profdata /usr/bin/llvm-profdata-19 100
           sudo update-alternatives --install /usr/bin/llvm-cov llvm-cov /usr/bin/llvm-cov-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -505,8 +521,9 @@ jobs:
       - name: Configure CMake with Coverage
         run: |
           cmake -B build \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCOVERAGE=ON \
             -DHAS_XSIMD=ON

@@ -35,7 +35,7 @@ execute_process(
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 
-include_directories(${LLVM_PREFIX}/include)
+include_directories(SYSTEM ${LLVM_PREFIX}/include)
 link_directories(${LLVM_PREFIX}/lib)
 
 add_compile_options(
