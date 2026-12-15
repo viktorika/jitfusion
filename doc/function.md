@@ -1208,7 +1208,7 @@ IfByBitmap(bitmap, values, 0);      // [0, 20, 30]
 
 `CountBits` counts every set bit in every byte; it has no separate element
 count and does not mask padding. Clear unused bits when building a bitmap
-manually. See [FilterByBitmap](#filterbybitmap) for explicit count kernels.
+manually. See [FilterByBitmap](#filterbybitmap) for explicit count forms.
 
 ## GenLargeBitmap
 Return a bitmap representation after performing a greater-than comparison on all elements in the list.
@@ -1376,14 +1376,29 @@ Return a bitmap representing the results of not equal comparisons for each eleme
 Return a new list containing the source elements whose bits are 1, preserving
 source order. See [Bitmap Format](#bitmap-format) for layout, byte length,
 and padding requirements. The two-argument form obtains the selected count
-with `CountBits(bitmap)`.
+using the same internal operation as the default `CountBits(bitmap)`.
 
-The registry also exposes three-argument kernels with a final `u64` selected
+The registry also exposes three-argument forms with a final `u64` selected
 count and retained `u32` count overloads. Prefer the two-argument form.
-The explicit count must equal `CountBits(bitmap)` for a valid bitmap.
-Do not use these kernels to validate an unknown count: writes occur before
-the final count check, so undercounting can corrupt memory instead of
-returning `RuntimeError`.
+The explicit count must equal the actual number of set bits in the bitmap.
+The built-in forms count bits before calling the filtering kernel. A mismatched
+count skips the kernel and silently returns an empty list (`{nullptr, 0}`),
+without recording an error; `Execute` returns OK unless another operation
+reports an error. Arguments are still evaluated, and other computations and
+dependent callbacks continue. Dependent callbacks must tolerate empty lists.
+When the count check passes, bitmap byte length and padding violations still
+record a runtime error in the kernel.
+
+The count and filtering kernels are protected internal functions. Overriding
+public `CountBits` does not replace the count used by built-in filtering.
+By default, `CountBits` and the filtering checks emit the same read-only count
+call, so LLVM can share identical calls; the two-argument form has no explicit
+count comparison. Overriding a public `FilterByBitmap` signature affects only
+that exact signature, not the other count widths or argument counts. For C
+overrides requiring a context, use `RegisterReadOnlyCFuncWithExecCtx` to register
+both the natural signature and its explicit-context alias.
+Previously saved artifacts must be recompiled to use this validation; loading
+does not rewrite their calls.
 
     u8list  FilterByBitmap(u8list src, u8list bitmap)
     u16list FilterByBitmap(u16list src, u8list bitmap)

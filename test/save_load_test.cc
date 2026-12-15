@@ -529,6 +529,41 @@ TEST(SaveLoadTest, GroupSumSugarRoundTrip) {
   EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20}));
 }
 
+TEST(SaveLoadTest, FilterByBitmapInternalHelpersRoundTrip) {
+  auto registry = MakeRegistry();
+  for (int form : {0, 1, 2}) {
+    SCOPED_TRACE(form);
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{10, 20, 30}));
+    args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint8_t>{5}));
+    if (form != 0) {
+      args.emplace_back(std::make_unique<ConstantValueNode>(uint64_t{form == 1 ? 2U : 0U}));
+    }
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("FilterByBitmap", std::move(args));
+    ExecEngine source(SaveCapableOption());
+    auto status = source.Compile(node, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    std::string blob;
+    ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+    auto load_registry = MakeRegistry();
+    const auto wrong_count = +[](U8ListStruct) { return uint64_t{0}; };
+    ASSERT_TRUE(load_registry
+                    ->RegisterReadOnlyCFunc({"CountBits", {ValueType::kU8List}, ValueType::kU64},
+                                            reinterpret_cast<void*>(wrong_count), true)
+                    .ok());
+    ExecEngine loaded;
+    status = loaded.LoadCompiled(blob, load_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    for (ExecEngine* engine : {&source, &loaded}) {
+      RetType result;
+      status = engine->Execute(nullptr, &result);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      const std::vector<int32_t> expected = form == 2 ? std::vector<int32_t>{} : std::vector<int32_t>{10, 30};
+      EXPECT_EQ(std::get<std::vector<int32_t>>(result), expected);
+    }
+  }
+}
+
 TEST(SaveLoadTest, LookupIndexInternalHelpersRoundTrip) {
   auto reg = MakeRegistry();
   auto node = MakeListCall("ListLookupIndex", std::vector<int32_t>{10, 20, 30}, std::vector<int32_t>{30, 10});

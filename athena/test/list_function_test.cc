@@ -158,14 +158,14 @@ TEST(ListFunctionTest, DocumentedBitmapExample) {
       CheckDocumentedListExample("FilterByBitmap([10, 20, 30], [5u8]);", std::vector<int32_t>{10, 30}));
 }
 
-TEST(ListFunctionTest, BitmapSugarUsesIntrinsicCountAndKernelOverrides) {
+TEST(ListFunctionTest, BitmapCountOverrideCannotBypassValidation) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
   ASSERT_TRUE(registry
                   ->RegisterLLVMIntrinicFunc(
                       {"CountBits", {ValueType::kU8List}, ValueType::kU64},
                       [](const auto&, const auto&, const auto&, jitfusion::IRCodeGenContext& ctx) -> llvm::Value* {
-                        return ctx.builder.getInt64(2);
+                        return ctx.builder.getInt64(0);
                       },
                       true)
                   .ok());
@@ -175,6 +175,15 @@ TEST(ListFunctionTest, BitmapSugarUsesIntrinsicCountAndKernelOverrides) {
   RetType result;
   ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 30}));
+  status = expression.Compile("FilterByBitmap([10, 20, 30], [5u8], CountBits([5u8]));", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_TRUE(std::get<std::vector<int32_t>>(result).empty());
+}
+
+TEST(ListFunctionTest, BitmapOverridesOnlyAffectTheirExactSignatures) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
   ASSERT_TRUE(registry
                   ->RegisterLLVMIntrinicFunc(
                       {"FilterByBitmap",
@@ -182,10 +191,84 @@ TEST(ListFunctionTest, BitmapSugarUsesIntrinsicCountAndKernelOverrides) {
                        ValueType::kI32List},
                       [](const auto&, const auto&, const auto& args, auto&) { return args[0]; }, true)
                   .ok());
-  status = expression.Compile("FilterByBitmap([10, 20, 30], [5u8]);", registry);
+  AthenaExpression expression;
+  auto status = expression.Compile("FilterByBitmap([10, 20, 30], [5u8], 2u64, exec_ctx);", registry);
   ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
   ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 20, 30}));
+  for (const std::string code : {"FilterByBitmap([10, 20, 30], [5u8]);",
+                                 "FilterByBitmap([10, 20, 30], [5u8], 2u64);"}) {
+    SCOPED_TRACE(code);
+    status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+    EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 30}));
+  }
+}
+
+TEST(ListFunctionTest, BitmapFiltersShareOneCountScan) {
+  for (const std::string setup :
+       {"a = FilterByBitmap(values, bitmap); b = FilterByBitmap(other, bitmap);",
+        "n = CountBits(bitmap); a = FilterByBitmap(values, bitmap, n); b = FilterByBitmap(other, bitmap, n);",
+        "n = CountBits(bitmap); a = FilterByBitmap(values, bitmap, n); b = FilterByBitmap(other, bitmap);"}) {
+    SCOPED_TRACE(setup);
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    athena::ExecEngineOption option;
+    option.dump_ir = true;
+    AthenaExpression expression(option);
+    auto status = expression.Compile(
+        "values = [10, 20, 30]; other = [40, 50, 60]; bitmap = GenLargeBitmap(values, 15); " + setup + " a + b;",
+        registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+    EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{20, 30, 50, 60}));
+    std::istringstream ir{std::string(expression.GetIRCode())};
+    std::string line;
+    size_t count_calls = 0;
+    while (std::getline(ir, line)) {
+      if (line.find("call ") != std::string::npos && line.find("__CountBits(") != std::string::npos) {
+        ++count_calls;
+      }
+    }
+    EXPECT_EQ(count_calls, 1) << expression.GetIRCode();
+    EXPECT_EQ(expression.GetIRCode().find("filter.valid"), std::string_view::npos) << expression.GetIRCode();
+  }
+}
+
+TEST(ListFunctionTest, InvalidBitmapCountDoesNotStopUnrelatedComputation) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto store = +[](void* output, uint64_t value) { *static_cast<uint64_t*>(output) = value; };
+  ASSERT_TRUE(registry
+                  ->RegisterStoreCFunc({"store_len", {ValueType::kPtr, ValueType::kU64}, ValueType::kVoid},
+                                       reinterpret_cast<void*>(store), 1)
+                  .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(
+      "bad = FilterByBitmap([10, 20, 30], [5u8], 0u32); "
+      "store_len(entry_arg, Len(bad) + 7u64); FilterByBitmap([10, 20, 30], [5u8]);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  uint64_t stored = 0;
+  RetType result;
+  ASSERT_TRUE(expression.Execute(&stored, &result).ok());
+  EXPECT_EQ(stored, 7);
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 30}));
+}
+
+TEST(ListFunctionTest, CheckedBitmapFilterWorksInsideConditionalExpressions) {
+  for (const std::string code :
+       {"Len(if(1, FilterByBitmap([10, 20], [3u8], 2u32), FilterByBitmap([30], [1u8])));",
+        "Len(if(0, FilterByBitmap([10, 20], [3u8], 0u64), FilterByBitmap([30], [1u8]))) + 1u64;",
+        "Len(if(1, FilterByBitmap([10, 20], [3u8], 0u64), FilterByBitmap([30], [1u8]))) + 2u64;",
+        "switch(Len(FilterByBitmap([10, 20], [3u8], 2u64)), 2u64, 0, 3u64, 4u64);",
+        "switch(Len(FilterByBitmap([10, 20], [3u8], 0u64)), 3u64, 1, 2u64, 4u64);",
+        "CastU64(1 and (Len(FilterByBitmap([10, 20], [3u8], 0u32)) == 0u64)) + 1u64;"}) {
+    SCOPED_TRACE(code);
+    ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(code, uint64_t{2}));
+  }
 }
 
 TEST(ListFunctionTest, LookupSugarUsesIntrinsicHelperOverrides) {

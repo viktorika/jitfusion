@@ -16,6 +16,7 @@
 #endif
 #include "function_init.h"
 #include "function_registry.h"
+#include "ir_codegen_context.h"
 #include "numeric_key.h"
 #include "status.h"
 #include "type.h"
@@ -218,9 +219,11 @@ Status InitCountDistinctFunc(FunctionRegistry *reg) {
 }
 
 Status InitCountBitsFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("CountBits", {ValueType::kU8List}, ValueType::kU64),
-                                              reinterpret_cast<void *>(CountBits)));
-  return Status::OK();
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc({"__CountBits", {ValueType::kU8List}, ValueType::kU64},
+                                                      reinterpret_cast<void *>(CountBits)));
+  return reg->RegisterLLVMIntrinicFunc(
+      {"CountBits", {ValueType::kU8List}, ValueType::kU64},
+      [](const auto &, const auto &, const auto &args, IRCodeGenContext &ctx) { return EmitCountBits(args[0], ctx); });
 }
 
 double MedianMidpoint(double a, double b) {
@@ -395,6 +398,13 @@ Status InitAvgFunc(FunctionRegistry *reg) {
 }
 
 }  // namespace
+
+llvm::Value *EmitCountBits(llvm::Value *bitmap, IRCodeGenContext &ctx) {
+  FunctionSignature signature("__CountBits", {ValueType::kU8List}, ValueType::kU64);
+  auto *type = llvm::FunctionType::get(ctx.builder.getInt64Ty(), {bitmap->getType()}, false);
+  auto callee = ctx.module.getOrInsertFunction(signature.ToString(), type);
+  return ctx.builder.CreateCall(callee, {bitmap}, "bits_count");
+}
 
 Status InitListAggregationFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(InitSumFunc(reg));
