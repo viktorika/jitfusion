@@ -198,6 +198,13 @@ Computes the nearest integer value to num (in floating-point format), rounding h
 ## min
 Returns the smaller of the given values.
 
+For floating-point inputs, the result is `b < a ? b : a`, matching
+`ListMin` and the operand-order behavior of `std::min`. If either operand
+is NaN, or the values compare equal, the first operand is retained,
+including its NaN value or the sign of zero. Thus `min(NaN, 1.0)` is NaN,
+while `min(1.0, NaN)` is `1.0`. This is not an ignore-NaN `fmin` operation;
+here `NaN` denotes an input value, not a built-in DSL literal.
+
     u8  min(u8, u8)
     u16 min(u16, u16)
     u32 min(u32, u32)
@@ -210,7 +217,14 @@ Returns the smaller of the given values.
     f64 min(f64, f64)
 
 ## max
-Returns the greater of the given values. 
+Returns the greater of the given values.
+
+For floating-point inputs, the result is `a < b ? b : a`, matching
+`ListMax` and the operand-order behavior of `std::max`. If either operand
+is NaN, or the values compare equal, the first operand is retained,
+including its NaN value or the sign of zero. Thus `max(NaN, 1.0)` is NaN,
+while `max(1.0, NaN)` is `1.0`. This is not an ignore-NaN `fmax` operation;
+here `NaN` denotes an input value, not a built-in DSL literal.
 
     u8  max(u8, u8)
     u16 max(u16, u16)
