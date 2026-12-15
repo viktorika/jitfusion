@@ -249,8 +249,8 @@ void ExpectPowResult(T actual, T expected) {
   }
 }
 
-template <typename T, typename Exponent = int32_t>
-class PowFunctionTest : public ::testing::Test {
+template <typename T, typename Exponent>
+class PowFunctionTestBase : public ::testing::Test {
  protected:
   struct Input {
     T base;
@@ -316,6 +316,9 @@ class PowFunctionTest : public ::testing::Test {
   std::unique_ptr<FunctionRegistry> registry_;
 };
 
+template <typename T>
+class PowFunctionTest : public PowFunctionTestBase<T, int32_t> {};
+
 using PowIntegerBaseTypes = ::testing::Types<float, double, int32_t, int64_t>;
 TYPED_TEST_SUITE(PowFunctionTest, PowIntegerBaseTypes);
 
@@ -355,8 +358,8 @@ TEST_F(PowF32FunctionTest, IntegerExponentPreservesSpecialValues) {
   }
 }
 
-using PowF32FloatingExponentTest = PowFunctionTest<float, float>;
-using PowF64FloatingExponentTest = PowFunctionTest<double, double>;
+using PowF32FloatingExponentTest = PowFunctionTestBase<float, float>;
+using PowF64FloatingExponentTest = PowFunctionTestBase<double, double>;
 
 TEST_F(PowF32FloatingExponentTest, FloatingExponentMatchesFloatPow) {
   ASSERT_NO_FATAL_FAILURE(CheckPow({1.25f, 1.5f}));
