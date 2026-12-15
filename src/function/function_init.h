@@ -16,6 +16,8 @@ Status InitListBasicFunc(FunctionRegistry *reg);
 Status InitListGroupFunc(FunctionRegistry *reg);
 Status InitListIndexingFunc(FunctionRegistry *reg);
 
+llvm::Value *EmitCountBits(llvm::Value *bitmap, IRCodeGenContext &ctx);
+
 Status InitMathInternalFunc(FunctionRegistry *reg);
 Status InitStringInternalFunc(FunctionRegistry *reg);
 inline Status InitListInternalFunc(FunctionRegistry *reg) {

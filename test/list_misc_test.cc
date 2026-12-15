@@ -2,12 +2,14 @@
  * @Author: victorika
  * @Date: 2026-04-16 11:22:31
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-16 11:22:31
+ * @Last Modified time: 2026-12-15 11:44:15
  */
-#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
-#include <numeric>
+#include <optional>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include "exec_engine.h"
 #include "exec_node.h"
@@ -60,9 +62,7 @@ TEST(FunctionTest, FilterByBitmapTest2) {
   EXPECT_EQ(std::get<std::vector<double>>(result), expect);
 }
 
-// Keep one test exercising the explicit-bits_cnt kernel directly, so the
-// underlying kernel (and its validation logic) stays under coverage even after
-// the 2-arg sugar became the recommended path.
+// Keep the explicit count form covered alongside the two-argument form.
 TEST(FunctionTest, FilterByBitmapExplicitBitsCntTest) {
   std::vector<int32_t> data = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
                                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
@@ -113,6 +113,223 @@ TEST(FunctionTest, FilterByBitmapSugarFromGenBitmapTest) {
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   std::vector<int32_t> expect = {4, 4, 9, 16};
   EXPECT_EQ(std::get<std::vector<int32_t>>(result), expect);
+}
+
+namespace {
+
+std::unique_ptr<ExecNode> MakeCheckedBitmapFilter(ConstantListValueType values, std::vector<uint8_t> bitmap,
+                                                  std::optional<uint64_t> count, bool narrow = false,
+                                                  bool explicit_context = false,
+                                                  const std::string& name = "FilterByBitmap") {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(values)));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(bitmap)));
+  if (count) {
+    if (narrow) {
+      args.emplace_back(std::make_unique<ConstantValueNode>(static_cast<uint32_t>(*count)));
+    } else {
+      args.emplace_back(std::make_unique<ConstantValueNode>(*count));
+    }
+  }
+  if (explicit_context) {
+    args.emplace_back(std::make_unique<ExecContextNode>());
+  }
+  return std::make_unique<FunctionNode>(name, std::move(args));
+}
+
+}  // namespace
+
+TEST(FunctionTest, FilterByBitmapInvalidCountsSkipEveryKernel) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const std::vector<ConstantListValueType> lists{std::vector<int8_t>(16, 10),  std::vector<uint8_t>(16, 10),
+                                                 std::vector<int16_t>(16, 10), std::vector<uint16_t>(16, 10),
+                                                 std::vector<int32_t>(16, 10), std::vector<uint32_t>(16, 10),
+                                                 std::vector<int64_t>(16, 10), std::vector<uint64_t>(16, 10),
+                                                 std::vector<float>(16, 10),   std::vector<double>(16, 10)};
+  for (const auto& values : lists) {
+    SCOPED_TRACE(values.index());
+    for (bool narrow : {false, true}) {
+      for (bool explicit_context : {false, true}) {
+        for (uint64_t count : {uint64_t{0}, uint64_t{15}, uint64_t{17}, std::numeric_limits<uint64_t>::max()}) {
+          SCOPED_TRACE(count);
+          auto node = MakeCheckedBitmapFilter(values, {0xFF, 0xFF}, count, narrow, explicit_context);
+          ExecEngine engine;
+          auto status = engine.Compile(node, registry);
+          ASSERT_TRUE(status.ok()) << status.ToString();
+          ExecContext context(4096);
+          RetType result;
+          ASSERT_TRUE(engine.Execute(context, nullptr, &result).ok());
+          EXPECT_EQ(context.arena.total_bytes(), 0);
+          std::visit(
+              [&](const auto& source) {
+                using List = std::decay_t<decltype(source)>;
+                EXPECT_TRUE(std::get<List>(result).empty());
+              },
+              values);
+        }
+      }
+    }
+  }
+}
+
+TEST(FunctionTest, FilterByBitmapCountFormsPreserveFullMixedAndTailMasks) {
+  struct Case {
+    std::vector<int32_t> values;
+    std::vector<uint8_t> bitmap;
+    std::vector<int32_t> expected;
+  };
+  const std::vector<Case> cases{{{}, {}, {}},
+                                {{1, 2, 3}, {0}, {}},
+                                {{1, 2, 3}, {5}, {1, 3}},
+                                {{1, 2, 3, 4, 5, 6, 7, 8, 9}, {0xFF, 1}, {1, 2, 3, 4, 5, 6, 7, 8, 9}},
+                                {{1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 0}, {1}},
+                                {{1, 2, 3, 4, 5, 6, 7, 8, 9}, {0, 1}, {9}}};
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const auto& item : cases) {
+    for (int form : {0, 1, 2, 3, 4}) {
+      SCOPED_TRACE(form);
+      const auto count = form == 0 ? std::nullopt : std::optional<uint64_t>{item.expected.size()};
+      auto node = MakeCheckedBitmapFilter(item.values, item.bitmap, count, form == 1 || form == 3, form >= 3);
+      ExecEngine engine;
+      auto status = engine.Compile(node, registry);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      RetType result;
+      ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+      EXPECT_EQ(std::get<std::vector<int32_t>>(result), item.expected);
+    }
+  }
+}
+
+TEST(FunctionTest, FilterByBitmapMalformedBitmapStillReportsRuntimeError) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const std::vector<uint8_t>& bitmap :
+       {std::vector<uint8_t>{}, std::vector<uint8_t>{0, 0}, std::vector<uint8_t>{8}}) {
+    for (bool explicit_count : {false, true}) {
+      const auto count = explicit_count ? std::optional<uint64_t>{bitmap.size() == 1 ? 1U : 0U} : std::nullopt;
+      auto node = MakeCheckedBitmapFilter(std::vector<int32_t>{1, 2, 3}, bitmap, count);
+      ExecEngine engine;
+      auto status = engine.Compile(node, registry);
+      ASSERT_TRUE(status.ok()) << status.ToString();
+      RetType result;
+      status = engine.Execute(nullptr, &result);
+      ASSERT_FALSE(status.ok());
+      EXPECT_NE(status.ToString().find("FilterByBitmap"), std::string::npos);
+    }
+  }
+}
+
+TEST(FunctionTest, FilterByBitmapInternalFunctionsCannotBeCalledOrOverridden) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::vector<uint8_t>{1}));
+  std::unique_ptr<ExecNode> count_node = std::make_unique<FunctionNode>("__CountBits", std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(count_node, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+  auto node = MakeCheckedBitmapFilter(std::vector<int32_t>{10}, {1}, 1, false, true, "__FilterByBitmap");
+  status = engine.Compile(node, registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+  const auto count = +[](U8ListStruct) { return uint64_t{0}; };
+  status = registry->RegisterReadOnlyCFunc({"__CountBits", {ValueType::kU8List}, ValueType::kU64},
+                                           reinterpret_cast<void*>(count), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("cannot override internal function"), std::string::npos);
+  auto filter = +[](I32ListStruct, U8ListStruct, uint64_t, void*) { return I32ListStruct{nullptr, 0}; };
+  status = registry->RegisterReadOnlyCFunc({"__FilterByBitmap",
+                                            {ValueType::kI32List, ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
+                                            ValueType::kI32List},
+                                           reinterpret_cast<void*>(filter), true);
+  EXPECT_FALSE(status.ok());
+}
+
+TEST(FunctionTest, FilterByBitmapPublicCountFormCanBeOverriddenWithContext) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto filter = +[](I32ListStruct values, U8ListStruct, uint64_t, void*) { return values; };
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFuncWithExecCtx(
+              {"FilterByBitmap", {ValueType::kI32List, ValueType::kU8List, ValueType::kU64}, ValueType::kI32List},
+              reinterpret_cast<void*>(filter), true)
+          .ok());
+  for (bool explicit_context : {false, true}) {
+    auto node = MakeCheckedBitmapFilter(std::vector<int32_t>{10, 20, 30}, {5}, 2, false, explicit_context);
+    ExecEngine engine;
+    auto status = engine.Compile(node, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+    EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 20, 30}));
+  }
+  auto node = MakeCheckedBitmapFilter(std::vector<int32_t>{10, 20, 30}, {5}, std::nullopt);
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 30}));
+}
+
+namespace {
+
+struct BitmapFilterInput {
+  I32ListStruct values;
+  U8ListStruct bitmap;
+  uint64_t count;
+};
+
+}  // namespace
+
+TEST(FunctionTest, FilterByBitmapDynamicCountIsCheckedOnEveryExecution) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  const auto load_values = +[](void* input) { return static_cast<BitmapFilterInput*>(input)->values; };
+  const auto load_bitmap = +[](void* input) { return static_cast<BitmapFilterInput*>(input)->bitmap; };
+  const auto load_count = +[](void* input) { return static_cast<BitmapFilterInput*>(input)->count; };
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"filter_values", {ValueType::kPtr}, ValueType::kI32List},
+                                          reinterpret_cast<void*>(load_values))
+                  .ok());
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"filter_bitmap", {ValueType::kPtr}, ValueType::kU8List},
+                                          reinterpret_cast<void*>(load_bitmap))
+                  .ok());
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"filter_count", {ValueType::kPtr}, ValueType::kU64},
+                                          reinterpret_cast<void*>(load_count))
+                  .ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  for (const std::string name : {"filter_values", "filter_bitmap", "filter_count"}) {
+    std::vector<std::unique_ptr<ExecNode>> load_args;
+    load_args.emplace_back(std::make_unique<EntryArgumentNode>());
+    args.emplace_back(std::make_unique<FunctionNode>(name, std::move(load_args)));
+  }
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("FilterByBitmap", std::move(args));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  std::vector<int32_t> values(1000, 10);
+  std::vector<uint8_t> bitmap(125, 0xFF);
+  BitmapFilterInput input{{values.data(), values.size()}, {bitmap.data(), bitmap.size()}, 0};
+  ExecContext context(4096);
+  RetType result;
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_TRUE(std::get<std::vector<int32_t>>(result).empty());
+  EXPECT_EQ(context.arena.total_bytes(), 0);
+  input.count = 1000;
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), values);
+  bitmap[0] = 1;
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_TRUE(std::get<std::vector<int32_t>>(result).empty());
+  input.count = 993;
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), std::vector<int32_t>(993, 10));
 }
 
 TEST(FunctionTest, MurmurHash3X8632Test1) {

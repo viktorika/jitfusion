@@ -2,13 +2,14 @@
  * @Author: victorika
  * @Date: 2026-02-09 14:48:23
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 16:23:31
+ * @Last Modified time: 2026-12-15 11:26:27
  */
 #include <cstring>
 #include "codegen/codegen.h"
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
 #include "status.h"
@@ -159,7 +160,7 @@ ListType IfByBitmapLLRB(U8ListStruct bitmap, ListType lhs, typename ListType::CE
 template <typename ListType>
 ListType IfByBitmapLBRL(U8ListStruct bitmap, typename ListType::CElementType lhs, ListType rhs, void *exec_context) {
   auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  uint64_t required_bitmap_len = (rhs.len / 8 + (rhs.len % 8 != 0));
+  uint64_t required_bitmap_len = ((rhs.len / 8) + (rhs.len % 8 != 0));
   if (bitmap.len < required_bitmap_len) {
     exec_ctx->AddError("IfByBitmapLBRL: bitmap len is too short");
     return {nullptr, 0};
@@ -211,7 +212,7 @@ ListType IfByBitmapLLRL(U8ListStruct bitmap, ListType lhs, ListType rhs, void *e
     exec_ctx->AddError("IfByBitmapLLRL: lhs and rhs len mismatch");
     return {nullptr, 0};
   }
-  uint64_t required_bitmap_len = (lhs.len / 8 + (lhs.len % 8 != 0));
+  uint64_t required_bitmap_len = ((lhs.len / 8) + (lhs.len % 8 != 0));
   if (bitmap.len < required_bitmap_len) {
     exec_ctx->AddError("IfByBitmapLLRL: bitmap len is too short");
     return {nullptr, 0};
@@ -386,6 +387,7 @@ ListType FilterByBitmap(ListType a, U8ListStruct bitmap, Count bits_cnt, void *e
     return {nullptr, 0};
   }
   ListType result;
+  // Mixed masks also write on clear bits, using the extra element as scratch.
   uint64_t capacity = static_cast<uint64_t>(bits_cnt) + 1;
   result.data = reinterpret_cast<T *>(exec_ctx->arena.Allocate(capacity * sizeof(T)));
   result.len = bits_cnt;
@@ -1154,92 +1156,135 @@ Status InitGenNotEqualBitmapListFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
+llvm::Value *EmitCheckedFilterByBitmap(const FunctionSignature &sign, const std::vector<llvm::Type *> &types,
+                                       const std::vector<llvm::Value *> &args, IRCodeGenContext &ctx) {
+  auto &builder = ctx.builder;
+  auto *required = EmitCountBits(args[1], ctx);
+  auto *count = args.size() == 2 ? required : args[2];
+  auto *context = args.size() == 4 ? args[3] : ctx.entry_function->getArg(1);
+  llvm::Type *result_type = nullptr;
+  if (!CodeGen::ValueTypeToLLVMType(ctx, sign.GetRetType(), &result_type).ok()) {
+    return nullptr;
+  }
+
+  llvm::BasicBlock *check_block = nullptr;
+  llvm::BasicBlock *valid_block = nullptr;
+  llvm::BasicBlock *merge_block = nullptr;
+  if (args.size() != 2) {
+    auto *wide_count = builder.CreateZExtOrBitCast(count, builder.getInt64Ty());
+    auto *invalid = builder.CreateICmpNE(required, wide_count);
+    check_block = builder.GetInsertBlock();
+    valid_block = llvm::BasicBlock::Create(ctx.context, "filter.valid", ctx.entry_function);
+    merge_block = llvm::BasicBlock::Create(ctx.context, "filter.end", ctx.entry_function);
+    builder.CreateCondBr(invalid, merge_block, valid_block);
+    builder.SetInsertPoint(valid_block);
+  }
+
+  auto count_type = count->getType()->isIntegerTy(32) ? ValueType::kU32 : ValueType::kU64;
+  FunctionSignature kernel("__FilterByBitmap",
+                           {sign.GetParamTypes()[0], ValueType::kU8List, count_type, ValueType::kPtr},
+                           sign.GetRetType());
+  auto *kernel_type =
+      llvm::FunctionType::get(result_type, {types[0], types[1], count->getType(), context->getType()}, false);
+  auto callee = ctx.module.getOrInsertFunction(kernel.ToString(), kernel_type);
+  auto *result = builder.CreateCall(callee, {args[0], args[1], count, context}, "filter_result");
+  if (args.size() == 2) {
+    return result;
+  }
+  builder.CreateBr(merge_block);
+
+  builder.SetInsertPoint(merge_block);
+  auto *value = builder.CreatePHI(result_type, 2, "checked_filter_result");
+  value->addIncoming(result, valid_block);
+  value->addIncoming(llvm::Constant::getNullValue(result_type), check_block);
+  return value;
+}
+
+Status RegisterCheckedFilterByBitmap(FunctionRegistry *reg, const FunctionSignature &sign, void *function) {
+  auto params = sign.GetParamTypes();
+  params.emplace_back(ValueType::kPtr);
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc({"__FilterByBitmap", params, sign.GetRetType()}, function));
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(sign, EmitCheckedFilterByBitmap));
+  return reg->RegisterLLVMIntrinicFunc({sign.GetName(), std::move(params), sign.GetRetType()},
+                                       EmitCheckedFilterByBitmap);
+}
+
 template <typename Count>
 Status InitFilterByBitmapFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kU8List, ValueType::kU8List, count_type}, ValueType::kU8List),
       reinterpret_cast<void *>(FilterByBitmap<U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kU16List, ValueType::kU8List, count_type}, ValueType::kU16List),
       reinterpret_cast<void *>(FilterByBitmap<U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kU32List, ValueType::kU8List, count_type}, ValueType::kU32List),
       reinterpret_cast<void *>(FilterByBitmap<U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kU64List, ValueType::kU8List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(FilterByBitmap<U64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kI8List, ValueType::kU8List, count_type}, ValueType::kI8List),
       reinterpret_cast<void *>(FilterByBitmap<I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kI16List, ValueType::kU8List, count_type}, ValueType::kI16List),
       reinterpret_cast<void *>(FilterByBitmap<I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kI32List, ValueType::kU8List, count_type}, ValueType::kI32List),
       reinterpret_cast<void *>(FilterByBitmap<I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kI64List, ValueType::kU8List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(FilterByBitmap<I64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kF32List, ValueType::kU8List, count_type}, ValueType::kF32List),
       reinterpret_cast<void *>(FilterByBitmap<F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedFilterByBitmap(
+      reg,
       FunctionSignature("FilterByBitmap", {ValueType::kF64List, ValueType::kU8List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(FilterByBitmap<F64ListStruct, Count>)));
   return Status::OK();
 }
 
-llvm::Value *EmitFilterByBitmapSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                                     const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *bitmap_value = arg_llvm_value_list.at(1);
-  llvm::Value *count = nullptr;
-  auto status = CodeGen::EmitFunctionCall({"CountBits", {ValueType::kU8List}, ValueType::kU64},
-                                          {bitmap_value->getType()}, {bitmap_value}, ctx, &count);
-  if (!status.ok()) {
-    return nullptr;
-  }
-  auto *context = ctx.entry_function->getArg(1);
-  FunctionSignature kernel("FilterByBitmap",
-                           {sign.GetParamTypes().at(0), ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
-                           sign.GetRetType());
-  llvm::Value *result = nullptr;
-  status = CodeGen::EmitFunctionCall(
-      kernel, {arg_llvm_type_list.at(0), bitmap_value->getType(), count->getType(), context->getType()},
-      {arg_llvm_value_list.at(0), bitmap_value, count, context}, ctx, &result);
-  return status.ok() ? result : nullptr;
-}
-
 Status InitFilterByBitmapSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kU8List, ValueType::kU8List}, ValueType::kU8List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kU16List, ValueType::kU8List}, ValueType::kU16List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kU32List, ValueType::kU8List}, ValueType::kU32List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kU64List, ValueType::kU8List}, ValueType::kU64List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kI8List, ValueType::kU8List}, ValueType::kI8List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kI16List, ValueType::kU8List}, ValueType::kI16List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kI32List, ValueType::kU8List}, ValueType::kI32List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kI64List, ValueType::kU8List}, ValueType::kI64List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kF32List, ValueType::kU8List}, ValueType::kF32List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("FilterByBitmap", {ValueType::kF64List, ValueType::kU8List}, ValueType::kF64List),
-      EmitFilterByBitmapSugar));
+      EmitCheckedFilterByBitmap));
   return Status::OK();
 }
 
