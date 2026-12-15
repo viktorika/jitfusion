@@ -354,14 +354,55 @@ jobs:
 
       - name: Run clang-tidy
         run: |
-          find src include athena \
-            -name '*.cc' -o -name '*.h' | \
-            grep -v 'parser.cc\|parser.hh\|token.cc\|location.hh\|murmurhash3' | \
-            xargs -P$(nproc) -I{} clang-tidy -p build {} 2>&1 | tee clang-tidy-output.txt
-          if grep -q "error:" clang-tidy-output.txt; then
-            echo "clang-tidy found errors!"
+          clang_tidy="/usr/bin/clang-tidy-${LLVM_VERSION}"
+          "$clang_tidy" --version
+          mkdir -p clang-tidy-logs
+          set +e
+          find src include athena -type f \( -name '*.cc' -o -name '*.h' \) \
+            ! -name 'parser.cc' ! -name 'parser.hh' ! -name 'token.cc' \
+            ! -name 'location.hh' ! -name 'murmurhash3*' -print0 | \
+            xargs -0 -P"$(nproc)" -I{} bash -c '
+              file="$1"
+              log="clang-tidy-logs/${file//\//_}.log"
+              "$2" -p build "$file" > "$log" 2>&1
+              status=$?
+              if [ "$status" -ne 0 ]; then
+                printf "%s (exit %s)\n" "$file" "$status" > "$log.failed"
+              fi
+              exit "$status"
+            ' _ '{}' "$clang_tidy"
+          status=$?
+          set -e
+          cat clang-tidy-logs/*.log > clang-tidy-output.txt
+          grep -E -A 4 ':[0-9]+:[0-9]+: (fatal )?error:' clang-tidy-output.txt > clang-tidy-errors.txt || true
+          cat clang-tidy-errors.txt
+          {
+            echo '### clang-tidy Errors'
+            echo '```text'
+            cat clang-tidy-errors.txt
+            echo '```'
+            echo 'Full diagnostics are available in the clang-tidy-logs artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "clang-tidy failed (exit $status):"
+            find clang-tidy-logs -name '*.failed' -exec cat {} +
+            if [ ! -s clang-tidy-errors.txt ]; then
+              tail -n 80 clang-tidy-output.txt
+            fi
             exit 1
           fi
+          echo 'clang-tidy passed; non-fatal warnings are preserved in the artifact.'
+
+      - name: Upload clang-tidy Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang-tidy-logs
+          path: |
+            clang-tidy-output.txt
+            clang-tidy-errors.txt
+            clang-tidy-logs/
+          if-no-files-found: ignore
 
   bazel-build-and-test:
     runs-on: ubuntu-22.04
