@@ -722,7 +722,9 @@ own build flags and scalar/SIMD implementations. Performance depends on the
 expression and target; there is no guaranteed speedup or list-kernel speedup
 from changing this option.
 
-`ListExp`, `ListLog`, `ListLog2`, and `ListLog10` do not add compatibility
+`ListExp` evaluates every element with `std::exp`; it does not use xsimd.
+
+`ListLog`, `ListLog2`, and `ListLog10` do not add compatibility
 handling for subnormal inputs or results. Their behavior follows the underlying
 math implementation; SIMD batches and the scalar tail may produce different
 results for these values, even in `kStrict` mode.
