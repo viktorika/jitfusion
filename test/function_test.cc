@@ -2,11 +2,13 @@
  * @Author: victorika
  * @Date: 2025-01-24 10:40:25
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-15 15:54:32
+ * @Last Modified time: 2026-12-15 16:34:46
  */
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -550,6 +552,83 @@ TEST(FunctionTest, MaxTest) {
   EXPECT_TRUE(exec_engine.Execute(nullptr, &result).ok());
   EXPECT_EQ(std::get<double>(result), std::max(l, r));
 }
+
+namespace {
+
+template <typename T>
+class ScalarMinMaxTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry_).ok());
+    const auto type = std::is_same_v<T, float> ? ValueType::kF32 : ValueType::kF64;
+    ASSERT_TRUE(registry_
+                    ->RegisterReadOnlyCFunc({"load_minmax", {ValueType::kPtr, ValueType::kI32}, type},
+                                            reinterpret_cast<void*>(Load))
+                    .ok());
+  }
+
+  static T Load(void* input, int32_t index) { return static_cast<T*>(input)[index]; }
+
+  static std::unique_ptr<ExecNode> LoadValue(int32_t index) {
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<EntryArgumentNode>());
+    args.emplace_back(std::make_unique<ConstantValueNode>(index));
+    return std::make_unique<FunctionNode>("load_minmax", std::move(args));
+  }
+
+  static uint64_t ValueBits(T value) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(value));
+    return bits;
+  }
+
+  void CheckFunction(bool is_min, FPMathMode mode) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(LoadValue(0));
+    args.emplace_back(LoadValue(1));
+    std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(is_min ? "min" : "max", std::move(args));
+    ExecEngineOption option;
+    option.fp_math_mode = mode;
+    ExecEngine engine(option);
+    auto status = engine.Compile(node, registry_);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+    const T infinity = std::numeric_limits<T>::infinity();
+    const std::array<T, 8> values{{nan, -nan, -infinity, T{-2}, -T{0}, T{0}, T{2}, infinity}};
+    for (T lhs : values) {
+      for (T rhs : values) {
+        SCOPED_TRACE(::testing::Message() << "lhs=" << lhs << ", rhs=" << rhs);
+        std::array<T, 2> input{{lhs, rhs}};
+        RetType result;
+        status = engine.Execute(input.data(), &result);
+        ASSERT_TRUE(status.ok()) << status.ToString();
+        ASSERT_TRUE(std::holds_alternative<T>(result));
+        const T expected = is_min ? std::min(lhs, rhs) : std::max(lhs, rhs);
+        EXPECT_EQ(ValueBits(std::get<T>(result)), ValueBits(expected));
+      }
+    }
+  }
+
+  std::unique_ptr<FunctionRegistry> registry_;
+};
+
+using ScalarMinMaxTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(ScalarMinMaxTest, ScalarMinMaxTypes);
+
+TYPED_TEST(ScalarMinMaxTest, MinSpecialValuesPreserveOperandOrder) {
+  for (auto mode : {FPMathMode::kStrict, FPMathMode::kFast}) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckFunction(true, mode));
+  }
+}
+
+TYPED_TEST(ScalarMinMaxTest, MaxSpecialValuesPreserveOperandOrder) {
+  for (auto mode : {FPMathMode::kStrict, FPMathMode::kFast}) {
+    ASSERT_NO_FATAL_FAILURE(this->CheckFunction(false, mode));
+  }
+}
+
+}  // namespace
 
 TEST(FunctionTest, StringConcatTest) {
   std::string l = "abc";

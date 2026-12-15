@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-23 10:31:11
  * @Last Modified by: victorika
- * @Last Modified time: 2026-04-03 16:31:17
+ * @Last Modified time: 2026-12-15 16:33:13
  */
 #include <cmath>
 #include "codegen/codegen.h"
@@ -177,12 +177,15 @@ llvm::Value *CallBuiltinMinFunction(const FunctionSignature &sign,
 llvm::Value *CallBuiltinMaxFunction(const FunctionSignature &sign,
                                     const std::vector<llvm::Type *> & /*arg_llvm_type_list*/,
                                     const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  llvm::Value *condition = TypeHelper::IsIntegerType(sign.GetRetType())
-                               ? TypeHelper::IsSignedType(sign.GetRetType())
-                                     ? ctx.builder.CreateICmpSGT(arg_llvm_value_list.at(0), arg_llvm_value_list.at(1))
-                                     : ctx.builder.CreateICmpUGT(arg_llvm_value_list.at(0), arg_llvm_value_list.at(1))
-                               : ctx.builder.CreateFCmpOGT(arg_llvm_value_list.at(0), arg_llvm_value_list.at(1));
-  return ctx.builder.CreateSelect(condition, arg_llvm_value_list.at(0), arg_llvm_value_list.at(1), "max");
+  auto *lhs = arg_llvm_value_list.at(0);
+  auto *rhs = arg_llvm_value_list.at(1);
+  if (TypeHelper::IsFloatType(sign.GetRetType())) {
+    llvm::Value *condition = ctx.builder.CreateFCmpOLT(lhs, rhs);
+    return ctx.builder.CreateSelect(condition, rhs, lhs, "max");
+  }
+  llvm::Value *condition = TypeHelper::IsSignedType(sign.GetRetType()) ? ctx.builder.CreateICmpSGT(lhs, rhs)
+                                                                       : ctx.builder.CreateICmpUGT(lhs, rhs);
+  return ctx.builder.CreateSelect(condition, lhs, rhs, "max");
 };
 
 llvm::Value *CallBuiltinCastFunction(const FunctionSignature &sign,
