@@ -6,6 +6,7 @@
  */
 #include "jit_core.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -13,6 +14,7 @@
 #include "codegen/codegen.h"
 #include "function/function_init.h"
 #include "ir_codegen_context.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
 #include "llvm/ExecutionEngine/Orc/ObjectTransformLayer.h"
@@ -140,6 +142,19 @@ struct CommutativeCallCanonicalizerPass : public llvm::PassInfoMixin<Commutative
   CommutativeCallCanonicalizerPass() = default;
 
   static llvm::PreservedAnalyses run(llvm::Function& f, llvm::FunctionAnalysisManager& /*AM*/) {
+    // Number arguments and first uses in IR order, independent of allocation addresses.
+    llvm::DenseMap<llvm::Value*, size_t> value_order;
+    for (auto& arg : f.args()) {
+      value_order.try_emplace(&arg, value_order.size());
+    }
+    for (auto& bb : f) {
+      for (auto& i : bb) {
+        for (auto& operand : i.operands()) {
+          value_order.try_emplace(operand.get(), value_order.size());
+        }
+      }
+    }
+
     bool changed = false;
     for (auto& bb : f) {
       for (auto& i : bb) {
@@ -159,7 +174,7 @@ struct CommutativeCallCanonicalizerPass : public llvm::PassInfoMixin<Commutative
           if (arg0->getType() != arg1->getType()) {
             continue;
           }
-          if (ShouldSwapArguments(arg0, arg1)) {
+          if (value_order.lookup(arg0) > value_order.lookup(arg1)) {
             ci->setArgOperand(0, arg1);
             ci->setArgOperand(1, arg0);
             changed = true;
@@ -169,9 +184,6 @@ struct CommutativeCallCanonicalizerPass : public llvm::PassInfoMixin<Commutative
     }
     return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
   }
-
- private:
-  static bool ShouldSwapArguments(llvm::Value* arg0, llvm::Value* arg1) { return std::greater<>()(arg0, arg1); }
 };
 
 Status BuildEntryFunction(llvm::LLVMContext& llvm_context, std::unique_ptr<llvm::Module>& owner,
