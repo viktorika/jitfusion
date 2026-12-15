@@ -53,6 +53,7 @@ Status BatchExecEngine::Compile(const std::vector<std::unique_ptr<ExecNode>>& ex
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status BatchExecEngine::ExecuteAt(size_t index, void* entry_arguments, RetType* result) {
   if (index >= entry_func_ptrs_.size()) {
     return Status::RuntimeError("ExecuteAt: index out of range");
@@ -67,6 +68,7 @@ Status BatchExecEngine::ExecuteAt(size_t index, void* entry_arguments, RetType* 
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status BatchExecEngine::ExecuteAt(size_t index, ExecContext& exec_ctx, void* entry_arguments, RetType* result) {
   if (index >= entry_func_ptrs_.size()) {
     return Status::RuntimeError("ExecuteAt: index out of range");
@@ -82,6 +84,7 @@ Status BatchExecEngine::ExecuteAt(size_t index, ExecContext& exec_ctx, void* ent
   return ret;
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status BatchExecEngine::ExecuteAt(size_t index, void* entry_arguments, void* result) {
   if (index >= entry_func_ptrs_.size()) {
     return Status::RuntimeError("ExecuteAt: index out of range");
@@ -95,6 +98,7 @@ Status BatchExecEngine::ExecuteAt(size_t index, void* entry_arguments, void* res
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status BatchExecEngine::ExecuteAt(size_t index, ExecContext& exec_ctx, void* entry_arguments, void* result) {
   if (index >= entry_func_ptrs_.size()) {
     return Status::RuntimeError("ExecuteAt: index out of range");

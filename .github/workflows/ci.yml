@@ -15,14 +15,25 @@ env:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-22.04
+    name: Build and Test (${{ matrix.arch }}, ${{ matrix.build_type }})
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        build_type: [Release]
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+            build_type: Release
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+            build_type: Release
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify Runner Architecture
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
 
       - name: Cache LLVM apt packages
         id: cache-llvm
@@ -34,7 +45,7 @@ jobs:
             /usr/bin/clang++-19
             /usr/bin/llvm-config-19
             /usr/bin/clang-tidy-19
-          key: llvm-${{ env.LLVM_VERSION }}-${{ env.CACHE_VERSION }}-tidy
+          key: llvm-${{ runner.arch }}-${{ env.LLVM_VERSION }}-${{ env.CACHE_VERSION }}-tidy
 
       - name: Install LLVM 19
         if: steps.cache-llvm.outputs.cache-hit != 'true'
@@ -50,13 +61,21 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/clang-tidy clang-tidy /usr/bin/clang-tidy-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
+
+      - name: Verify LLVM Toolchain
+        run: |
+          /usr/bin/clang++-${{ env.LLVM_VERSION }} --version
+          version=$(/usr/bin/llvm-config-${{ env.LLVM_VERSION }} --version)
+          echo "LLVM version: $version"
+          test "${version%%.*}" = "${{ env.LLVM_VERSION }}"
 
       - name: Cache GTest
         id: cache-gtest
         uses: actions/cache@v4
         with:
           path: /usr/lib/libgtest*.a
-          key: gtest-${{ env.CACHE_VERSION }}
+          key: gtest-${{ runner.arch }}-${{ env.CACHE_VERSION }}
 
       - name: Install GTest
         if: steps.cache-gtest.outputs.cache-hit != 'true'
@@ -87,9 +106,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-release-${{ github.sha }}
+          key: ccache-release-${{ runner.arch }}-${{ github.sha }}
           restore-keys: |
-            ccache-release-
+            ccache-release-${{ runner.arch }}-
 
       - name: Setup ccache
         run: |
@@ -102,8 +121,9 @@ jobs:
         run: |
           cmake -B build \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DHAS_XSIMD=ON
@@ -127,7 +147,8 @@ jobs:
         run: |
           cmake -S examples -B examples-out \
             -DCMAKE_PREFIX_PATH="${{ runner.temp }}/jitfusion-install" \
-            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
 
@@ -182,6 +203,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-19 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -234,8 +256,9 @@ jobs:
         run: |
           cmake -B build \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DSANITIZER=${{ matrix.sanitizer }} \
             -DHAS_XSIMD=ON
@@ -285,6 +308,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/clang-tidy clang-tidy /usr/bin/clang-tidy-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -321,22 +345,64 @@ jobs:
       - name: Configure CMake (for compile_commands.json)
         run: |
           cmake -B build \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DHAS_XSIMD=ON
 
       - name: Run clang-tidy
         run: |
-          find src include athena \
-            -name '*.cc' -o -name '*.h' | \
-            grep -v 'parser.cc\|parser.hh\|token.cc\|location.hh\|murmurhash3' | \
-            xargs -P$(nproc) -I{} clang-tidy -p build {} 2>&1 | tee clang-tidy-output.txt
-          if grep -q "error:" clang-tidy-output.txt; then
-            echo "clang-tidy found errors!"
+          clang_tidy="/usr/bin/clang-tidy-${LLVM_VERSION}"
+          "$clang_tidy" --version
+          mkdir -p clang-tidy-logs
+          set +e
+          find src include athena -type f \( -name '*.cc' -o -name '*.h' \) \
+            ! -name 'parser.cc' ! -name 'parser.hh' ! -name 'token.cc' \
+            ! -name 'location.hh' ! -name 'murmurhash3*' -print0 | \
+            xargs -0 -P"$(nproc)" -I{} bash -c '
+              file="$1"
+              log="clang-tidy-logs/${file//\//_}.log"
+              "$2" -p build "$file" > "$log" 2>&1
+              status=$?
+              if [ "$status" -ne 0 ]; then
+                printf "%s (exit %s)\n" "$file" "$status" > "$log.failed"
+              fi
+              exit "$status"
+            ' _ '{}' "$clang_tidy"
+          status=$?
+          set -e
+          cat clang-tidy-logs/*.log > clang-tidy-output.txt
+          grep -E -A 4 ':[0-9]+:[0-9]+: (fatal )?error:' clang-tidy-output.txt > clang-tidy-errors.txt || true
+          cat clang-tidy-errors.txt
+          {
+            echo '### clang-tidy Errors'
+            echo '```text'
+            cat clang-tidy-errors.txt
+            echo '```'
+            echo 'Full diagnostics are available in the clang-tidy-logs artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "clang-tidy failed (exit $status):"
+            find clang-tidy-logs -name '*.failed' -exec cat {} +
+            if [ ! -s clang-tidy-errors.txt ]; then
+              tail -n 80 clang-tidy-output.txt
+            fi
             exit 1
           fi
+          echo 'clang-tidy passed; non-fatal warnings are preserved in the artifact.'
+
+      - name: Upload clang-tidy Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang-tidy-logs
+          path: |
+            clang-tidy-output.txt
+            clang-tidy-errors.txt
+            clang-tidy-logs/
+          if-no-files-found: ignore
 
   bazel-build-and-test:
     runs-on: ubuntu-22.04
@@ -369,6 +435,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-19 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-19 100
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -455,6 +522,7 @@ jobs:
           sudo update-alternatives --install /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-19 100
           sudo update-alternatives --install /usr/bin/llvm-profdata llvm-profdata /usr/bin/llvm-profdata-19 100
           sudo update-alternatives --install /usr/bin/llvm-cov llvm-cov /usr/bin/llvm-cov-19 100
+          echo "/usr/lib/llvm-${{ env.LLVM_VERSION }}/bin" >> "$GITHUB_PATH"
 
       - name: Cache GTest
         id: cache-gtest
@@ -494,8 +562,9 @@ jobs:
       - name: Configure CMake with Coverage
         run: |
           cmake -B build \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++-${{ env.LLVM_VERSION }} \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-${{ env.LLVM_VERSION }} \
+            -DLLVM_CONFIG=/usr/bin/llvm-config-${{ env.LLVM_VERSION }} \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCOVERAGE=ON \
             -DHAS_XSIMD=ON

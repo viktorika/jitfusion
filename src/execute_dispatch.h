@@ -35,6 +35,13 @@
 #include "status.h"
 #include "type.h"
 
+// JIT entries have no Clang UBSan function-type prefix. Keep other checks enabled.
+#if defined(__clang__)
+#define JF_NO_SANITIZE_FUNCTION __attribute__((no_sanitize("function")))
+#else
+#define JF_NO_SANITIZE_FUNCTION
+#endif
+
 namespace jitfusion::execute_dispatch {
 
 using return_void_function_type = void (*)(void*, void*, void*);

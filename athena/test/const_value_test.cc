@@ -57,7 +57,8 @@ class ScopedNumericLocale {
 #endif
 
 template <typename T>
-void CheckScalarLiteral(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal, T expected) {
+void CheckScalarLiteral(const std::unique_ptr<FunctionRegistry>& registry, const std::string& literal,
+                        const T& expected) {
   SCOPED_TRACE(literal);
   AthenaExpression expression;
   auto st = expression.Compile(literal + ";", registry);

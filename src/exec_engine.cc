@@ -43,6 +43,7 @@ Status ExecEngine::Compile(const std::unique_ptr<ExecNode>& exec_node,
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status ExecEngine::Execute(void* entry_arguments, RetType* result) {
   ExecContext exec_ctx(core_->GetOption().exec_ctx_arena_alloc_min_chunk_size);
   JF_EXPAND_SWITCH_TYPE(entry_func_ptr_, ret_type_)
@@ -52,6 +53,7 @@ Status ExecEngine::Execute(void* entry_arguments, RetType* result) {
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status ExecEngine::Execute(ExecContext& exec_ctx, void* entry_arguments, RetType* result) {
   JF_EXPAND_SWITCH_TYPE(entry_func_ptr_, ret_type_)
   Status ret = Status::OK();
@@ -62,6 +64,7 @@ Status ExecEngine::Execute(ExecContext& exec_ctx, void* entry_arguments, RetType
   return ret;
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status ExecEngine::Execute(void* entry_arguments, void* result) {
   ExecContext exec_ctx(core_->GetOption().exec_ctx_arena_alloc_min_chunk_size);
   reinterpret_cast<::jitfusion::execute_dispatch::return_void_function_type>(entry_func_ptr_)(entry_arguments,
@@ -72,6 +75,7 @@ Status ExecEngine::Execute(void* entry_arguments, void* result) {
   return Status::OK();
 }
 
+JF_NO_SANITIZE_FUNCTION
 Status ExecEngine::Execute(ExecContext& exec_ctx, void* entry_arguments, void* result) {
   reinterpret_cast<::jitfusion::execute_dispatch::return_void_function_type>(entry_func_ptr_)(entry_arguments,
                                                                                               &exec_ctx, result);
