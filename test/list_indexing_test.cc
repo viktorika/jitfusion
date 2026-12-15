@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-06 11:20:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 17:30:25
+ * @Last Modified time: 2026-12-15 12:43:35
  */
 #include <cstdint>
 #include <limits>
@@ -98,6 +98,86 @@ RetType RunExpr(std::unique_ptr<ExecNode> root, Status* status_out = nullptr) {
 }
 
 }  // namespace
+
+TEST(ListIndexingTest, InternalLookupHelpersCannotBeCalledOrOverridden) {
+  struct Case {
+    ValueType type;
+    ConstantListValueType values;
+  };
+  const std::vector<Case> cases{{ValueType::kU8List, std::vector<uint8_t>{1}},
+                                {ValueType::kI8List, std::vector<int8_t>{1}},
+                                {ValueType::kU16List, std::vector<uint16_t>{1}},
+                                {ValueType::kI16List, std::vector<int16_t>{1}},
+                                {ValueType::kU32List, std::vector<uint32_t>{1}},
+                                {ValueType::kI32List, std::vector<int32_t>{1}},
+                                {ValueType::kU64List, std::vector<uint64_t>{1}},
+                                {ValueType::kI64List, std::vector<int64_t>{1}},
+                                {ValueType::kF32List, std::vector<float>{1}},
+                                {ValueType::kF64List, std::vector<double>{1}},
+                                {ValueType::kStringList, std::vector<std::string>{"one"}}};
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const auto& item : cases) {
+    SCOPED_TRACE(TypeHelper::TypeToString(item.type));
+    for (bool lookup : {false, true}) {
+      const std::string name = lookup ? "__LookupTable" : "__BuildLookupTable";
+      const auto symbol = name + (item.type == ValueType::kStringList ? "String" : "Int");
+      SCOPED_TRACE(symbol);
+      for (bool explicit_context : {false, true}) {
+        SCOPED_TRACE(explicit_context);
+        std::vector<std::unique_ptr<ExecNode>> args;
+        args.emplace_back(std::make_unique<ConstantListValueNode>(item.values));
+        std::vector<ValueType> params{item.type};
+        if (lookup) {
+          args.emplace_back(std::make_unique<EntryArgumentNode>());
+          params.emplace_back(ValueType::kPtr);
+        }
+        if (explicit_context) {
+          args.emplace_back(std::make_unique<ExecContextNode>());
+          params.emplace_back(ValueType::kPtr);
+        }
+        FunctionSignature signature(symbol, std::move(params), lookup ? ValueType::kU64List : ValueType::kPtr);
+        FunctionStructure function;
+        auto status = registry->GetFuncBySign(signature, &function);
+        ASSERT_FALSE(status.ok());
+        EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+        std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>(symbol, std::move(args));
+        ExecEngine engine;
+        status = engine.Compile(node, registry);
+        ASSERT_FALSE(status.ok());
+        EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+        if (explicit_context) {
+          status = registry->RegisterLLVMIntrinicFunc(
+              signature,
+              [](const auto&, const auto&, const auto&, auto&) { return static_cast<llvm::Value*>(nullptr); }, true);
+          ASSERT_FALSE(status.ok());
+          EXPECT_NE(status.ToString().find("cannot override internal function"), std::string::npos);
+        }
+      }
+    }
+  }
+}
+
+TEST(ListIndexingTest, LookupIndexAllKeyTypesStillWorkWithInternalHelpers) {
+  const std::vector<ConstantListValueType> lists{std::vector<uint8_t>{1, 2, 1},
+                                                 std::vector<int8_t>{1, 2, 1},
+                                                 std::vector<uint16_t>{1, 2, 1},
+                                                 std::vector<int16_t>{1, 2, 1},
+                                                 std::vector<uint32_t>{1, 2, 1},
+                                                 std::vector<int32_t>{1, 2, 1},
+                                                 std::vector<uint64_t>{1, 2, 1},
+                                                 std::vector<int64_t>{1, 2, 1},
+                                                 std::vector<float>{1, 2, 1},
+                                                 std::vector<double>{1, 2, 1},
+                                                 std::vector<std::string>{"one", "two", "one"}};
+  for (const auto& values : lists) {
+    SCOPED_TRACE(values.index());
+    auto node =
+        MakeLookup(std::make_unique<ConstantListValueNode>(values), std::make_unique<ConstantListValueNode>(values));
+    auto result = RunExpr(std::move(node));
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{0, 1, 0}));
+  }
+}
 
 TEST(ListIndexingTest, LookupIndexI32Basic) {
   std::vector<int32_t> a = {10, 20, 30, 40};

@@ -1719,6 +1719,11 @@ Given two lists `a` and `b` of the same element type, for each element in `a` re
 
 The output length always equals `a.len`.
 
+The `__BuildLookupTable*` and `__LookupTable*` helpers are protected internal
+functions. They cannot be called through `FunctionNode` or overridden; use
+`ListLookupIndex` as the public API. Their read-only attributes still allow
+LLVM to share table builds for calls using the same `b` and execution context.
+
 For floating-point keys, a NaN matches the first NaN in `b`, regardless of sign or payload. Positive and negative zero also match each other. Infinities match normally. This key equivalence does not change scalar `==` or `!=`; `Find` and `in` retain ordinary floating-point equality and do not match NaNs.
 
     u64list ListLookupIndex(u8list  a, u8list  b)
