@@ -44,6 +44,7 @@ int32_t LoadI32(void* data, int32_t i) { return reinterpret_cast<int32_t*>(data)
 int32_t LoadI32WithOffset(void* data, int32_t i) { return LoadI32(data, i) + 100; }
 double LoadF64(void* data) { return *reinterpret_cast<double*>(data); }
 int32_t ValueWithExecCtx(int32_t value, void* exec_ctx) { return exec_ctx != nullptr ? value : -1; }
+void StoreI32(void* output, int32_t value) { *static_cast<int32_t*>(output) = value; }
 
 std::unique_ptr<FunctionRegistry> MakeRegistry() {
   std::unique_ptr<FunctionRegistry> reg;
@@ -56,6 +57,20 @@ std::unique_ptr<FunctionRegistry> MakeRegistryWithLoadI32() {
   FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kI32);
   EXPECT_TRUE(reg->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadI32)).ok());
   return reg;
+}
+
+std::unique_ptr<FunctionRegistry> MakeRegistryWithStoreI32() {
+  auto reg = MakeRegistry();
+  FunctionSignature sign("store", {ValueType::kPtr, ValueType::kI32}, ValueType::kVoid);
+  EXPECT_TRUE(reg->RegisterStoreCFunc(sign, reinterpret_cast<void*>(StoreI32), 1).ok());
+  return reg;
+}
+
+std::unique_ptr<ExecNode> MakeStoreI32Call() {
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<OutputNode>());
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{42}));
+  return std::make_unique<FunctionNode>("store", std::move(args));
 }
 
 std::unique_ptr<FunctionRegistry> MakeRegistryWithExecCtxValue() {
@@ -232,9 +247,36 @@ TEST(SaveLoadTest, ScalarConstantRoundTrip) {
   ExecEngine dst;
   ASSERT_TRUE(dst.LoadCompiled(blob, reg2).ok()) << "LoadCompiled failed";
 
-  RetType r;
-  ASSERT_TRUE(dst.Execute(nullptr, &r).ok());
-  EXPECT_EQ(std::get<int32_t>(r), 42);
+  ExecContext context(4096);
+  for (ExecEngine* engine : {&src, &dst}) {
+    RetType r;
+    ASSERT_TRUE(engine->Execute(nullptr, &r).ok());
+    EXPECT_EQ(std::get<int32_t>(r), 42);
+    ASSERT_TRUE(engine->Execute(context, nullptr, &r).ok());
+    EXPECT_EQ(std::get<int32_t>(r), 42);
+  }
+}
+
+TEST(SaveLoadTest, VoidOutputRoundTrip) {
+  auto registry = MakeRegistryWithStoreI32();
+  auto node = MakeStoreI32Call();
+  ExecEngine source(SaveCapableOption());
+  ASSERT_TRUE(source.Compile(node, registry).ok());
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  auto load_registry = MakeRegistryWithStoreI32();
+  ExecEngine loaded;
+  ASSERT_TRUE(loaded.LoadCompiled(blob, load_registry).ok());
+
+  ExecContext context(4096);
+  for (ExecEngine* engine : {&source, &loaded}) {
+    int32_t output = 0;
+    ASSERT_TRUE(engine->Execute(nullptr, &output).ok());
+    EXPECT_EQ(output, 42);
+    output = 0;
+    ASSERT_TRUE(engine->Execute(context, nullptr, &output).ok());
+    EXPECT_EQ(output, 42);
+  }
 }
 
 TEST(SaveLoadTest, SaveReplacesOutputOnRepeatedCalls) {
@@ -781,6 +823,39 @@ TEST(SaveLoadTest, BatchCompileRoundTrip) {
   EXPECT_DOUBLE_EQ(std::get<double>(r), 2.5);
   ASSERT_TRUE(dst.ExecuteAt(2, nullptr, &r).ok());
   EXPECT_EQ(std::get<std::string>(r), "batched");
+
+  ExecContext context(4096);
+  for (BatchExecEngine* engine : {&src, &dst}) {
+    std::vector<RetType> results;
+    ASSERT_TRUE(engine->ExecuteAll(context, nullptr, &results).ok());
+    ASSERT_EQ(results.size(), 3U);
+    EXPECT_EQ(std::get<int32_t>(results[0]), 111);
+    EXPECT_DOUBLE_EQ(std::get<double>(results[1]), 2.5);
+    EXPECT_EQ(std::get<std::string>(results[2]), "batched");
+  }
+}
+
+TEST(SaveLoadTest, BatchVoidOutputRoundTrip) {
+  auto registry = MakeRegistryWithStoreI32();
+  std::vector<std::unique_ptr<ExecNode>> nodes;
+  nodes.emplace_back(MakeStoreI32Call());
+  BatchExecEngine source(SaveCapableOption());
+  ASSERT_TRUE(source.Compile(nodes, registry).ok());
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+  auto load_registry = MakeRegistryWithStoreI32();
+  BatchExecEngine loaded;
+  ASSERT_TRUE(loaded.LoadCompiled(blob, load_registry).ok());
+
+  ExecContext context(4096);
+  for (BatchExecEngine* engine : {&source, &loaded}) {
+    int32_t output = 0;
+    ASSERT_TRUE(engine->ExecuteAt(0, nullptr, &output).ok());
+    EXPECT_EQ(output, 42);
+    output = 0;
+    ASSERT_TRUE(engine->ExecuteAt(0, context, nullptr, &output).ok());
+    EXPECT_EQ(output, 42);
+  }
 }
 
 TEST(SaveLoadTest, BatchFunctionDependenciesRoundTrip) {
