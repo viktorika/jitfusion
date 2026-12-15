@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-05-07 19:00:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 15:09:51
+ * @Last Modified time: 2026-12-14 17:29:43
  */
 /*
  * TU-private helpers for invoking a JIT'd entry function and converting
@@ -60,6 +60,14 @@ using return_i64list_function_type = I64ListStruct (*)(void*, void*, void*);
 using return_f32list_function_type = F32ListStruct (*)(void*, void*, void*);
 using return_f64list_function_type = F64ListStruct (*)(void*, void*, void*);
 using return_stringlist_function_type = StringListStruct (*)(void*, void*, void*);
+
+template <typename T, typename List>
+std::vector<T> CopyList(List list) {
+  if (list.len == 0) {
+    return {};
+  }
+  return {list.data, list.data + list.len};
+}
 
 }  // namespace jitfusion::execute_dispatch
 
@@ -126,52 +134,52 @@ using return_stringlist_function_type = StringListStruct (*)(void*, void*, void*
     case ::jitfusion::ValueType::kU8List: {                                                                            \
       ::jitfusion::U8ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_u8list_function_type>(   \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::uint8_t>(list.data, list.data + list.len);                                            \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::uint8_t>(list);                                           \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kU16List: {                                                                           \
       ::jitfusion::U16ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_u16list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::uint16_t>(list.data, list.data + list.len);                                           \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::uint16_t>(list);                                          \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kU32List: {                                                                           \
       ::jitfusion::U32ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_u32list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::uint32_t>(list.data, list.data + list.len);                                           \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::uint32_t>(list);                                          \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kU64List: {                                                                           \
       ::jitfusion::U64ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_u64list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::uint64_t>(list.data, list.data + list.len);                                           \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::uint64_t>(list);                                          \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kI8List: {                                                                            \
       ::jitfusion::I8ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_i8list_function_type>(   \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::int8_t>(list.data, list.data + list.len);                                             \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::int8_t>(list);                                            \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kI16List: {                                                                           \
       ::jitfusion::I16ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_i16list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::int16_t>(list.data, list.data + list.len);                                            \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::int16_t>(list);                                           \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kI32List: {                                                                           \
       ::jitfusion::I32ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_i32list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::int32_t>(list.data, list.data + list.len);                                            \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::int32_t>(list);                                           \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kI64List: {                                                                           \
       ::jitfusion::I64ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_i64list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<std::int64_t>(list.data, list.data + list.len);                                            \
+      *result = ::jitfusion::execute_dispatch::CopyList<std::int64_t>(list);                                           \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kF32List: {                                                                           \
       ::jitfusion::F32ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_f32list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<float>(list.data, list.data + list.len);                                                   \
+      *result = ::jitfusion::execute_dispatch::CopyList<float>(list);                                                  \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kF64List: {                                                                           \
       ::jitfusion::F64ListStruct list = reinterpret_cast<::jitfusion::execute_dispatch::return_f64list_function_type>( \
           func_ptr)(entry_arguments, &exec_ctx, nullptr);                                                              \
-      *result = std::vector<double>(list.data, list.data + list.len);                                                  \
+      *result = ::jitfusion::execute_dispatch::CopyList<double>(list);                                                 \
     } break;                                                                                                           \
     case ::jitfusion::ValueType::kStringList: {                                                                        \
       ::jitfusion::StringListStruct list =                                                                             \

@@ -2,11 +2,13 @@
  * @Author: victorika
  * @Date: 2026-05-09 14:40:12
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-11 14:24:36
+ * @Last Modified time: 2026-12-15 10:52:34
  */
 #include <limits>
+#include <sstream>
 
 #include "gtest/gtest.h"
+#include "ir_codegen_context.h"
 #include "test_helper.h"
 
 using athena::AthenaExpression;
@@ -47,6 +49,101 @@ TEST(ListFunctionTest, DocumentedGroupingExample) {
   ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "totals;", std::vector<int64_t>{40, 20}));
 }
 
+TEST(ListFunctionTest, GroupAggregationsShareOneCountScan) {
+  for (const std::string setup : {"a = GroupSum(values, ids); b = GroupMax(values, ids);",
+                                  "n = GroupCount(ids); a = GroupSum(values, ids, n); b = GroupMax(values, ids, n);",
+                                  "n = GroupCount(ids); a = GroupSum(values, ids, n); b = GroupMax(values, ids);"}) {
+    SCOPED_TRACE(setup);
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    athena::ExecEngineOption option;
+    option.dump_ir = true;
+    AthenaExpression expression(option);
+    auto status = expression.Compile(
+        "values = [10i64, 20i64, 30i64]; ids = GroupIndex([3, 1, 3]); " + setup + " a + b;", registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    EXPECT_EQ(std::get<std::vector<int64_t>>(result), (std::vector<int64_t>{40, 20, 30, 20}));
+    std::istringstream ir{std::string(expression.GetIRCode())};
+    std::string line;
+    size_t count_calls = 0;
+    while (std::getline(ir, line)) {
+      if (line.find("call ") != std::string::npos && line.find("__GroupCount(") != std::string::npos) {
+        ++count_calls;
+      }
+    }
+    EXPECT_EQ(count_calls, 1) << expression.GetIRCode();
+  }
+}
+
+TEST(ListFunctionTest, InvalidGroupDoesNotStopUnrelatedComputation) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto store = +[](void* output, uint64_t value) { *static_cast<uint64_t*>(output) = value; };
+  ASSERT_TRUE(registry
+                  ->RegisterStoreCFunc({"store_len", {ValueType::kPtr, ValueType::kU64}, ValueType::kVoid},
+                                       reinterpret_cast<void*>(store), 1)
+                  .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile(
+      "bad = GroupSum([10, 20], [0u64, 1u64], 1u64); store_len(entry_arg, Len(bad) + 7u64); 3;", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  uint64_t stored = 0;
+  RetType result;
+  status = expression.Execute(&stored, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(stored, 7);
+  EXPECT_EQ(std::get<int32_t>(result), 3);
+}
+
+TEST(ListFunctionTest, InvalidGroupCountsAndIDsReturnEmptyLists) {
+  for (const std::string name : {"GroupKeys", "GroupSum", "GroupMax", "GroupMin", "GroupAvg"}) {
+    SCOPED_TRACE(name);
+    for (const std::string args :
+         {"([10, 20, 30], [0u64, 1u64, 0u64], 3u32)", "([10, 20, 30], [0u64, 1u64, 0u64], 3u64)",
+          "([10, 20], [0u64, 2u64])", "([10, 20], [0u64, 2u64], 3u64)", "([10], [18446744073709551615u64], 0u64)"}) {
+      SCOPED_TRACE(args);
+      auto code = "Len(" + name;
+      code += args + ");";
+      ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(code, uint64_t{0}));
+    }
+  }
+}
+
+TEST(ListFunctionTest, SkippedGroupDoesNotPreventValidAggregation) {
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("values = [10i64, 20i64, 30i64]; ids = GroupIndex([3, 1, 3]); "
+                                 "bad = GroupSum(values, ids, 1u64); good = GroupMax(values, ids); bad + good;",
+                                 std::vector<int64_t>{30, 20}));
+}
+
+TEST(ListFunctionTest, CheckedGroupWorksInsideConditionalExpressions) {
+  for (const std::string code :
+       {"Len(if(1, GroupSum([10], [0u64]), GroupSum([20], [0u64])));",
+        "Len(if(0, GroupSum([10], [0u64], 0u64), GroupSum([20], [0u64])));",
+        "Len(if(1, GroupSum([10], [0u64], 0u64), GroupSum([20], [0u64]))) + 1u64;",
+        "Len(switch(1, GroupSum([10], [0u64]), 0, GroupSum([20], [0u64]), GroupSum([30], [0u64])));",
+        "Len(switch(1, GroupSum([10], [0u64], 0u64), 0, GroupSum([20], [0u64]), GroupSum([30], [0u64]))) + 1u64;",
+        "1 and (Len(GroupSum([10], [0u64])) == 1u64);", "1 and (Len(GroupSum([10], [0u64], 0u64)) == 0u64);"}) {
+    SCOPED_TRACE(code);
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    AthenaExpression expression;
+    auto status = expression.Compile(code, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    status = expression.Execute(nullptr, &result);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    if (code.find(" and ") != std::string::npos) {
+      EXPECT_EQ(std::get<uint8_t>(result), 1);
+    } else {
+      EXPECT_EQ(std::get<uint64_t>(result), 1);
+    }
+  }
+}
+
 TEST(ListFunctionTest, DocumentedBitmapExample) {
   const std::string setup = R"(
     values = [10, 20, 30];
@@ -59,6 +156,63 @@ TEST(ListFunctionTest, DocumentedBitmapExample) {
       CheckDocumentedListExample(setup + "IfByBitmap(bitmap, values, 0);", std::vector<int32_t>{0, 20, 30}));
   ASSERT_NO_FATAL_FAILURE(
       CheckDocumentedListExample("FilterByBitmap([10, 20, 30], [5u8]);", std::vector<int32_t>{10, 30}));
+}
+
+TEST(ListFunctionTest, BitmapSugarUsesIntrinsicCountAndKernelOverrides) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry
+                  ->RegisterLLVMIntrinicFunc(
+                      {"CountBits", {ValueType::kU8List}, ValueType::kU64},
+                      [](const auto&, const auto&, const auto&, jitfusion::IRCodeGenContext& ctx) -> llvm::Value* {
+                        return ctx.builder.getInt64(2);
+                      },
+                      true)
+                  .ok());
+  AthenaExpression expression;
+  auto status = expression.Compile("FilterByBitmap([10, 20, 30], [5u8]);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 30}));
+  ASSERT_TRUE(registry
+                  ->RegisterLLVMIntrinicFunc(
+                      {"FilterByBitmap",
+                       {ValueType::kI32List, ValueType::kU8List, ValueType::kU64, ValueType::kPtr},
+                       ValueType::kI32List},
+                      [](const auto&, const auto&, const auto& args, auto&) { return args[0]; }, true)
+                  .ok());
+  status = expression.Compile("FilterByBitmap([10, 20, 30], [5u8]);", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::vector<int32_t>>(result), (std::vector<int32_t>{10, 20, 30}));
+}
+
+TEST(ListFunctionTest, LookupSugarUsesIntrinsicHelperOverrides) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry
+                  ->RegisterLLVMIntrinicFunc(
+                      {"__BuildLookupTableInt", {ValueType::kI32List, ValueType::kPtr}, ValueType::kPtr},
+                      [](const auto&, const auto&, const auto& args, auto&) { return args[1]; }, true)
+                  .ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterLLVMIntrinicFunc(
+              {"__LookupTableInt", {ValueType::kI32List, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List},
+              [](const auto&, const auto&, const auto& args, jitfusion::IRCodeGenContext& ctx) {
+                auto* value = llvm::Constant::getNullValue(ctx.complex_type.u64list_type);
+                return ctx.builder.CreateInsertValue(value, ctx.builder.CreateExtractValue(args[0], 1), 1);
+              },
+              true)
+          .ok());
+  // Len inspects only the size, not this synthetic helper's null data field.
+  AthenaExpression expression;
+  auto status = expression.Compile("Len(ListLookupIndex([10], [20]));", registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  ASSERT_TRUE(expression.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<uint64_t>(result), 1);
 }
 
 TEST(ListFunctionTest, Test1) {

@@ -16,6 +16,9 @@
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "gtest/gtest.h"
+#include "ir_codegen_context.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/Module.h"
 #include "type.h"
 
 namespace jitfusion {
@@ -79,6 +82,47 @@ class FunctionRegistryTest : public ::testing::Test {
   std::unique_ptr<FunctionRegistry> registry_;
 };
 
+TEST_F(FunctionRegistryTest, InternalReadOnlyFunctionHasReadOnlyAndNoThrowAttributes) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterInternalReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  llvm::LLVMContext context;
+  llvm::Module module("internal_function_attributes", context);
+  auto* int_type = llvm::Type::getInt32Ty(context);
+  auto* type = llvm::FunctionType::get(int_type, {int_type, int_type}, false);
+  auto* function = llvm::Function::Create(type, llvm::Function::ExternalLinkage, signature.ToString(), module);
+  ASSERT_TRUE(registry_->SetCFuncAttr(&module).ok());
+  EXPECT_TRUE(function->onlyReadsMemory());
+  EXPECT_TRUE(function->doesNotThrow());
+}
+
+TEST_F(FunctionRegistryTest, InternalReadOnlyFunctionCannotBeCalledOrOverridden) {
+  auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterInternalReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  FunctionStructure function;
+  auto status = registry_->GetFuncBySign(signature, &function);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("registered_sum", std::move(args));
+  ExecEngine engine;
+  status = engine.Compile(node, registry_);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("not found"), std::string::npos);
+  status = registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(AlternateSum), true);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("cannot override internal function"), std::string::npos);
+  EXPECT_FALSE(registry_->RegisterInternalReadOnlyCFunc(signature, reinterpret_cast<void*>(AlternateSum)).ok());
+}
+
+TEST_F(FunctionRegistryTest, InternalReadOnlyNullCallbackLeavesSignatureAbsent) {
+  const auto signature = SumSignature(ValueType::kI32);
+  EXPECT_FALSE(registry_->RegisterInternalReadOnlyCFunc(signature, nullptr).ok());
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+}
+
 TEST_F(FunctionRegistryTest, OverrideRejectsDifferentReturnType) {
   ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(SumSignature(ValueType::kI32), reinterpret_cast<void*>(Sum)).ok());
   auto status =
@@ -103,15 +147,62 @@ TEST_F(FunctionRegistryTest, CompatibleOverrideUpdatesCallbackAndAttributes) {
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
 }
 
-TEST_F(FunctionRegistryTest, OverrideRejectsDifferentFunctionKind) {
+TEST_F(FunctionRegistryTest, OverrideCanChangeFunctionKindInBothDirections) {
   auto signature = SumSignature(ValueType::kI32);
   ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
-  auto status = registry_->RegisterLLVMIntrinicFunc(
-      signature, [](const auto&, const auto&, const auto&, auto&) -> llvm::Value* { return nullptr; }, true);
-  ASSERT_FALSE(status.ok());
-  EXPECT_NE(status.ToString().find("function kind"), std::string::npos);
-  ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(Sum)));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+  auto emit = [](const auto&, const auto&, const auto& args, IRCodeGenContext& ctx) {
+    return ctx.builder.CreateAdd(ctx.builder.CreateAdd(args[0], args[1]), ctx.builder.getInt32(2));
+  };
+  ASSERT_TRUE(registry_->RegisterLLVMIntrinicFunc(signature, emit, true).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{5}));
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(AlternateSum), true).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+}
+
+TEST_F(FunctionRegistryTest, CrossKindOverrideDoesNotChangeExistingCompiledEngine) {
+  auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{1}));
+  args.emplace_back(std::make_unique<ConstantValueNode>(int32_t{2}));
+  std::unique_ptr<ExecNode> node = std::make_unique<FunctionNode>("registered_sum", std::move(args));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(node, registry_).ok());
+  ASSERT_TRUE(registry_
+                  ->RegisterLLVMIntrinicFunc(
+                      signature,
+                      [](const auto&, const auto&, const auto&, IRCodeGenContext& ctx) -> llvm::Value* {
+                        return ctx.builder.getInt32(7);
+                      },
+                      true)
+                  .ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 3);
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{7}));
+}
+
+TEST_F(FunctionRegistryTest, CrossKindOverrideSupportsImplicitExecutionContext) {
+  auto signature = SumSignature(ValueType::kI32);
+  auto emit = [](const auto&, const auto&, const auto& args, IRCodeGenContext& ctx) {
+    return ctx.builder.CreateAdd(args[0], args[1]);
+  };
+  ASSERT_TRUE(registry_->RegisterLLVMIntrinicFunc(signature, emit).ok());
+  ASSERT_TRUE(
+      registry_->RegisterReadOnlyCFuncWithExecCtx(signature, reinterpret_cast<void*>(AlternateSumWithContext), true)
+          .ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}, true));
+  ASSERT_TRUE(registry_->RegisterLLVMIntrinicFunc(signature, emit, true).ok());
+  ASSERT_TRUE(registry_->RegisterLLVMIntrinicFunc(SumSignature(ValueType::kI32, true), emit, true).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}, true));
+  ASSERT_TRUE(
+      registry_->RegisterReadOnlyCFuncWithExecCtx(signature, reinterpret_cast<void*>(AlternateSumWithContext), true)
+          .ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}, true));
 }
 
 TEST_F(FunctionRegistryTest, DuplicateDoesNotChangeReturnTypeOrCallback) {

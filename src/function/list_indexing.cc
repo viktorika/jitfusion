@@ -123,34 +123,19 @@ llvm::Value *CodegenListLookupIndex(const FunctionSignature &sign, const std::ve
   const char *build_name = is_string ? kBuildStringName : kBuildIntName;
   const char *lookup_name = is_string ? kLookupStringName : kLookupIntName;
 
-  // Mirror the *legacy* ctx-bearing signatures of the helpers (the names
-  // MappingToJIT actually publishes for the underlying C symbols, and the
-  // ones FunctionNode codegen would emit for direct user calls). Using the
-  // ctx-bearing form here means a single LLVM Function declaration is
-  // shared between this sugar's emit and any future direct calls of
-  // BuildLookupTable/LookupTable, letting GVN/CSE merge across both.
   FunctionSignature build_sign(build_name, {list_vt, ValueType::kPtr}, ValueType::kPtr);
   FunctionSignature lookup_sign(lookup_name, {list_vt, ValueType::kPtr, ValueType::kPtr}, ValueType::kU64List);
-
-  llvm::Type *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  llvm::Type *list_ty = arg_types[0];  // matches args[0] / args[1] (KList struct value)
-  llvm::Type *u64list_ty = ctx.complex_type.u64list_type;
-
-  llvm::Value *exec_ctx = ctx.entry_function->getArg(1);
-
-  // Build call: ptr (KList, ptr)  — the ptr at the end is the auto-injected
-  // exec_ctx; the helper's user-visible signature is just (KList).
-  auto *build_fty = llvm::FunctionType::get(ptr_ty, {list_ty, ptr_ty}, false);
-  llvm::FunctionCallee build_callee = ctx.module.getOrInsertFunction(build_sign.ToString(), build_fty);
-  llvm::Value *table_ptr = ctx.builder.CreateCall(build_callee, {args[1], exec_ctx}, "call_BuildLookupTable");
-
-  // Lookup call: U64List (KList, ptr, ptr)  — same trick: trailing ptr is
-  // exec_ctx, the user-visible signature is just (KList, ptr) where the
-  // first ptr is the table handle returned above.
-  auto *lookup_fty = llvm::FunctionType::get(u64list_ty, {list_ty, ptr_ty, ptr_ty}, false);
-  llvm::FunctionCallee lookup_callee = ctx.module.getOrInsertFunction(lookup_sign.ToString(), lookup_fty);
-  llvm::Value *result = ctx.builder.CreateCall(lookup_callee, {args[0], table_ptr, exec_ctx}, "call_LookupTable");
-  return result;
+  auto *exec_ctx = ctx.entry_function->getArg(1);
+  llvm::Value *table = nullptr;
+  auto status =
+      CodeGen::EmitFunctionCall(build_sign, {arg_types[1], exec_ctx->getType()}, {args[1], exec_ctx}, ctx, &table);
+  if (!status.ok()) {
+    return nullptr;
+  }
+  llvm::Value *result = nullptr;
+  status = CodeGen::EmitFunctionCall(lookup_sign, {arg_types[0], table->getType(), exec_ctx->getType()},
+                                     {args[0], table, exec_ctx}, ctx, &result);
+  return status.ok() ? result : nullptr;
 }
 
 template <typename KList>

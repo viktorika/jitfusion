@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2025-01-22 14:25:33
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-14 12:41:31
+ * @Last Modified time: 2026-12-14 17:22:19
  */
 #include <string>
 #include <utility>
@@ -116,25 +116,34 @@ Status CodeGen::Visit(FunctionNode& function_node) {
     args_llvm_value_list.emplace_back(args_value);
   }
 
-  FunctionSignature sign(function_node.GetFuncName(), args_type_list, ValueType::kUnknown);
+  return EmitFunctionCall({function_node.GetFuncName(), std::move(args_type_list), function_node.GetReturnType()},
+                          std::move(args_llvm_type_list), std::move(args_llvm_value_list), ctx_, &value_);
+}
+
+Status CodeGen::EmitFunctionCall(FunctionSignature sign, std::vector<llvm::Type*> args_llvm_type_list,
+                                 std::vector<llvm::Value*> args_llvm_value_list, IRCodeGenContext& ctx,
+                                 llvm::Value** value) {
   FunctionStructure func_struct;
-  JF_RETURN_NOT_OK(ctx_.function_registry->GetFuncBySign(sign, &func_struct));
+  JF_RETURN_NOT_OK(ctx.function_registry->GetFuncBySign(sign, &func_struct));
 
   switch (func_struct.func_type) {
     case FunctionType::kLLVMIntrinicFunc: {
-      value_ = func_struct.codegen_func(sign, args_llvm_type_list, args_llvm_value_list, ctx_);
+      *value = func_struct.codegen_func(sign, args_llvm_type_list, args_llvm_value_list, ctx);
+      if (*value == nullptr && sign.GetRetType() != ValueType::kVoid) {
+        return Status::RuntimeError("intrinsic code generation failed for function ", sign.ToString());
+      }
     } break;
     case FunctionType::kCFunc: {
       std::string call_symbol_name;
       if (func_struct.needs_exec_ctx) {
-        llvm::Type* ptr_ty = llvm::PointerType::getUnqual(ctx_.context);
+        llvm::Type* ptr_ty = llvm::PointerType::getUnqual(ctx.context);
         args_llvm_type_list.emplace_back(ptr_ty);
-        args_llvm_value_list.emplace_back(ctx_.entry_function->getArg(1));
+        args_llvm_value_list.emplace_back(ctx.entry_function->getArg(1));
         std::vector<ValueType> ctx_param_types = sign.GetParamTypes();
         ctx_param_types.emplace_back(ValueType::kPtr);
         FunctionSignature ctx_sign(sign.GetName(), std::move(ctx_param_types), sign.GetRetType());
         FunctionStructure ctx_func;
-        JF_RETURN_NOT_OK(ctx_.function_registry->GetFuncBySign(ctx_sign, &ctx_func));
+        JF_RETURN_NOT_OK(ctx.function_registry->GetFuncBySign(ctx_sign, &ctx_func));
         if (ctx_sign.GetRetType() != sign.GetRetType() || ctx_func.func_type != FunctionType::kCFunc ||
             ctx_func.needs_exec_ctx || ctx_func.c_func_ptr != func_struct.c_func_ptr) {
           return Status::RuntimeError("inconsistent execution-context alias for function ", sign.ToString(),
@@ -146,38 +155,38 @@ Status CodeGen::Visit(FunctionNode& function_node) {
       }
 
       llvm::Type* llvm_ret_type;
-      JF_RETURN_NOT_OK(ValueTypeToLLVMType(ctx_, function_node.GetReturnType(), &llvm_ret_type));
-      const auto byval_arguments = LowerCAggregateArguments(ctx_, args_llvm_type_list, args_llvm_value_list);
+      JF_RETURN_NOT_OK(ValueTypeToLLVMType(ctx, sign.GetRetType(), &llvm_ret_type));
+      const auto byval_arguments = LowerCAggregateArguments(ctx, args_llvm_type_list, args_llvm_value_list);
       llvm::FunctionType* func_type =
           llvm::FunctionType::get(llvm_ret_type, llvm::ArrayRef<llvm::Type*>(args_llvm_type_list), false);
 
-      llvm::FunctionCallee call_func_callee = ctx_.module.getOrInsertFunction(call_symbol_name, func_type);
+      llvm::FunctionCallee call_func_callee = ctx.module.getOrInsertFunction(call_symbol_name, func_type);
       auto* callee = llvm::cast<llvm::Function>(call_func_callee.getCallee());
-      const bool is_void = function_node.GetReturnType() == ValueType::kVoid;
-      auto* call = ctx_.builder.CreateCall(call_func_callee, args_llvm_value_list,
-                                           is_void ? "" : "call_" + function_node.GetFuncName());
+      const bool is_void = sign.GetRetType() == ValueType::kVoid;
+      auto* call =
+          ctx.builder.CreateCall(call_func_callee, args_llvm_value_list, is_void ? "" : "call_" + sign.GetName());
       // ABI attributes must agree on the declaration and every call site.
       for (const auto& [index, type] : byval_arguments) {
-        const auto byval = llvm::Attribute::getWithByValType(ctx_.context, type);
-        const auto alignment = llvm::Attribute::getWithAlignment(ctx_.context, kSysVByValAlign);
+        const auto byval = llvm::Attribute::getWithByValType(ctx.context, type);
+        const auto alignment = llvm::Attribute::getWithAlignment(ctx.context, kSysVByValAlign);
         callee->addParamAttr(index, byval);
         callee->addParamAttr(index, alignment);
         call->addParamAttr(index, byval);
         call->addParamAttr(index, alignment);
       }
-      for (unsigned i = 0; i < args_type_list.size(); ++i) {
-        const auto attr = GetIntegerArgumentABIExtension(args_type_list[i]);
+      for (unsigned i = 0; i < sign.GetParamTypes().size(); ++i) {
+        const auto attr = GetIntegerArgumentABIExtension(sign.GetParamTypes()[i]);
         if (attr != llvm::Attribute::None) {
           callee->addParamAttr(i, attr);
           call->addParamAttr(i, attr);
         }
       }
-      const auto ret_attr = GetIntegerReturnABIExtension(ctx_.module, function_node.GetReturnType());
+      const auto ret_attr = GetIntegerReturnABIExtension(ctx.module, sign.GetRetType());
       if (ret_attr != llvm::Attribute::None) {
         callee->addRetAttr(ret_attr);
         call->addRetAttr(ret_attr);
       }
-      value_ = is_void ? nullptr : call;
+      *value = is_void ? nullptr : call;
     } break;
     default:
       return Status::NotImplemented("[internal] unsupported function type in codegen (compiler bug)");

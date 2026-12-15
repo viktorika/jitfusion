@@ -60,6 +60,8 @@ struct FunctionStructure {
   // Lets callers and AST authors write the natural N-arg signature while
   // keeping the C side ABI (N+1 args, last one is the context) unchanged.
   bool needs_exec_ctx{false};
+  // Available to generated IR and the linker, not to ordinary FunctionNode calls.
+  bool internal_only{false};
 };
 
 class FunctionSignature {
@@ -92,9 +94,10 @@ class FunctionRegistry {
  public:
   // Register function to registry.
   // A duplicate name and parameter list returns Status::InvalidArgument unless
-  // allow_override is true and the return type, function kind, and implicit
-  // execution-context requirement are unchanged. An override replaces the
-  // callback and attributes.
+  // allow_override is true and the return type is unchanged. C and LLVM
+  // intrinsic implementations may replace one another. C-to-C overrides must
+  // preserve the implicit execution-context requirement. Internal entries
+  // cannot be overridden. Overrides affect future compilation, not existing code.
   Status RegisterFunc(const FunctionSignature &func_sign, FunctionStructure func_struct, bool allow_override = false);
 
   // Register LLVMIntrinicFunc
@@ -103,6 +106,10 @@ class FunctionRegistry {
 
   // Register ReadOnlyCFunc
   Status RegisterReadOnlyCFunc(const FunctionSignature &func_sign, void *c_func_ptr, bool allow_override = false);
+
+  // Register a read-only C function for generated IR only. It cannot be called
+  // through FunctionNode or overridden; the signature includes all C arguments.
+  Status RegisterInternalReadOnlyCFunc(const FunctionSignature &func_sign, void *c_func_ptr);
 
   // Register a ReadOnlyCFunc whose C implementation takes a trailing
   // `void* exec_ctx` argument that the user-visible signature should NOT

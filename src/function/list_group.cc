@@ -2,7 +2,7 @@
  * @Author: victorika
  * @Date: 2026-04-30 11:35:00
  * @Last Modified by: victorika
- * @Last Modified time: 2026-12-10 16:35:00
+ * @Last Modified time: 2026-12-14 19:11:42
  */
 #include <algorithm>
 #include <cmath>
@@ -19,6 +19,7 @@
 #include "exec_engine.h"
 #include "function_init.h"
 #include "function_registry.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
 #include "numeric_key.h"
@@ -245,502 +246,412 @@ Status InitGroupIndexFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
+llvm::Value *EmitGroupCount(llvm::Value *ids, IRCodeGenContext &ctx) {
+  FunctionSignature signature("__GroupCount", {ValueType::kU64List}, ValueType::kU64);
+  auto *type = llvm::FunctionType::get(ctx.builder.getInt64Ty(), {ids->getType()}, false);
+  auto callee = ctx.module.getOrInsertFunction(signature.ToString(), type);
+  return ctx.builder.CreateCall(callee, {ids}, "group_count");
+}
+
+llvm::Value *EmitCheckedGroup(const FunctionSignature &sign, const std::vector<llvm::Type *> &types,
+                              const std::vector<llvm::Value *> &args, IRCodeGenContext &ctx) {
+  auto &builder = ctx.builder;
+  auto *required = EmitGroupCount(args[1], ctx);
+  auto *distinct = args.size() == 2 ? required : args[2];
+  auto *values_len = builder.CreateExtractValue(args[0], 1);
+  auto *ids_len = builder.CreateExtractValue(args[1], 1);
+  auto *overflow = builder.CreateAnd(builder.CreateICmpNE(ids_len, builder.getInt64(0)),
+                                     builder.CreateICmpEQ(required, builder.getInt64(0)));
+  auto *invalid = builder.CreateOr(overflow, builder.CreateICmpUGT(required, values_len));
+  if (args.size() != 2) {
+    auto *wide_distinct = builder.CreateZExtOrBitCast(distinct, builder.getInt64Ty());
+    invalid = builder.CreateOr(invalid, builder.CreateICmpNE(required, wide_distinct));
+  }
+  llvm::Type *result_type = nullptr;
+  (void)CodeGen::ValueTypeToLLVMType(ctx, sign.GetRetType(), &result_type);
+
+  auto *check_block = builder.GetInsertBlock();
+  auto *valid_block = llvm::BasicBlock::Create(ctx.context, "group.valid", ctx.entry_function);
+  auto *merge_block = llvm::BasicBlock::Create(ctx.context, "group.end", ctx.entry_function);
+  builder.CreateCondBr(invalid, merge_block, valid_block);
+  auto *context = args.size() == 4 ? args[3] : ctx.entry_function->getArg(1);
+
+  builder.SetInsertPoint(valid_block);
+  auto count_type = distinct->getType()->isIntegerTy(32) ? ValueType::kU32 : ValueType::kU64;
+  FunctionSignature kernel("__" + sign.GetName(),
+                           {sign.GetParamTypes()[0], ValueType::kU64List, count_type, ValueType::kPtr},
+                           sign.GetRetType());
+  auto *kernel_type =
+      llvm::FunctionType::get(result_type, {types[0], types[1], distinct->getType(), context->getType()}, false);
+  auto callee = ctx.module.getOrInsertFunction(kernel.ToString(), kernel_type);
+  auto *result = builder.CreateCall(callee, {args[0], args[1], distinct, context}, "group_result");
+  builder.CreateBr(merge_block);
+
+  builder.SetInsertPoint(merge_block);
+  auto *value = builder.CreatePHI(result_type, 2, "checked_group_result");
+  value->addIncoming(result, valid_block);
+  value->addIncoming(llvm::Constant::getNullValue(result_type), check_block);
+  return value;
+}
+
+Status RegisterCheckedGroup(FunctionRegistry *reg, const FunctionSignature &sign, void *function) {
+  auto params = sign.GetParamTypes();
+  params.emplace_back(ValueType::kPtr);
+  FunctionSignature internal("__" + sign.GetName(), params, sign.GetRetType());
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc(internal, function));
+  JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(sign, EmitCheckedGroup));
+  return reg->RegisterLLVMIntrinicFunc({sign.GetName(), std::move(params), sign.GetRetType()}, EmitCheckedGroup);
+}
+
 Status InitGroupCountFunc(FunctionRegistry *reg) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(FunctionSignature("GroupCount", {ValueType::kU64List}, ValueType::kU64),
-                                              reinterpret_cast<void *>(GroupCount)));
-  return Status::OK();
+  JF_RETURN_NOT_OK(reg->RegisterInternalReadOnlyCFunc({"__GroupCount", {ValueType::kU64List}, ValueType::kU64},
+                                                      reinterpret_cast<void *>(GroupCount)));
+  return reg->RegisterLLVMIntrinicFunc(
+      {"GroupCount", {ValueType::kU64List}, ValueType::kU64},
+      [](const auto &, const auto &, const auto &args, IRCodeGenContext &ctx) { return EmitGroupCount(args[0], ctx); });
 }
 
 template <typename Count>
 Status InitGroupKeysFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
       reinterpret_cast<void *>(GroupKeys<U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
       reinterpret_cast<void *>(GroupKeys<I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
       reinterpret_cast<void *>(GroupKeys<U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
       reinterpret_cast<void *>(GroupKeys<I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
       reinterpret_cast<void *>(GroupKeys<U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
       reinterpret_cast<void *>(GroupKeys<I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupKeys<U64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupKeys<I64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
       reinterpret_cast<void *>(GroupKeys<F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupKeys", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupKeys", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupKeys<F64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg,
       FunctionSignature("GroupKeys", {ValueType::kStringList, ValueType::kU64List, count_type}, ValueType::kStringList),
       reinterpret_cast<void *>(GroupKeys<StringListStruct, Count>)));
   return Status::OK();
 }
 
-llvm::Value *EmitGroupKeysSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                                const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *keys_value = arg_llvm_value_list.at(0);
-  auto *group_index_value = arg_llvm_value_list.at(1);
-  auto *exec_context_value = ctx.entry_function->getArg(1);
-  auto *keys_llvm_type = arg_llvm_type_list.at(0);
-
-  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
-  auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  auto *u64list_llvm_type = ctx.complex_type.u64list_type;
-
-  FunctionSignature group_count_sign("GroupCount", {ValueType::kU64List}, ValueType::kU64);
-  auto *group_count_func_type = llvm::FunctionType::get(i64_ty, {u64list_llvm_type}, false);
-  llvm::FunctionCallee group_count_callee =
-      ctx.module.getOrInsertFunction(group_count_sign.ToString(), group_count_func_type);
-  llvm::Value *distinct_value = ctx.builder.CreateCall(group_count_callee, {group_index_value}, "group_count");
-
-  // Mirror the *legacy* ctx-bearing signature of GroupKeys so the IR-level
-  // symbol we emit matches what MappingToJIT publishes (and what FunctionNode
-  // codegen would emit for a direct call): the ctx-bearing name lets GVN/CSE
-  // share a single declaration with all other GroupKeys call sites.
-  FunctionSignature group_keys_sign("GroupKeys",
-                                    {sign.GetParamTypes().at(0), ValueType::kU64List, ValueType::kU64, ValueType::kPtr},
-                                    sign.GetRetType());
-  auto *group_keys_func_type =
-      llvm::FunctionType::get(keys_llvm_type, {keys_llvm_type, u64list_llvm_type, i64_ty, ptr_ty}, false);
-  llvm::FunctionCallee group_keys_callee =
-      ctx.module.getOrInsertFunction(group_keys_sign.ToString(), group_keys_func_type);
-  return ctx.builder.CreateCall(group_keys_callee, {keys_value, group_index_value, distinct_value, exec_context_value},
-                                "group_keys");
-}
-
 Status InitGroupKeysSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupKeys", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List),
-      EmitGroupKeysSugar));
+      FunctionSignature("GroupKeys", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupKeys", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List),
-      EmitGroupKeysSugar));
+      FunctionSignature("GroupKeys", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kU16List, ValueType::kU64List}, ValueType::kU16List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kI16List, ValueType::kU64List}, ValueType::kI16List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kU32List, ValueType::kU64List}, ValueType::kU32List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kI32List, ValueType::kU64List}, ValueType::kI32List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kU64List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kI64List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kF32List, ValueType::kU64List}, ValueType::kF32List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kF64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupKeys", {ValueType::kStringList, ValueType::kU64List}, ValueType::kStringList),
-      EmitGroupKeysSugar));
+      EmitCheckedGroup));
   return Status::OK();
 }
 
 template <typename Count>
 Status InitGroupSumFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupSum<I64ListStruct, I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupSum<I64ListStruct, I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupSum<I64ListStruct, I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupSum<I64ListStruct, I64ListStruct, Count>)));
   // Unsigned integers promote to u64.
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupSum<U64ListStruct, U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupSum<U64ListStruct, U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupSum<U64ListStruct, U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupSum<U64ListStruct, U64ListStruct, Count>)));
   // Floating-point promotes to f64.
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupSum<F64ListStruct, F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupSum", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupSum", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupSum<F64ListStruct, F64ListStruct, Count>)));
   return Status::OK();
 }
 
-llvm::Value *EmitGroupSumSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                               const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *values_value = arg_llvm_value_list.at(0);
-  auto *group_index_value = arg_llvm_value_list.at(1);
-  auto *exec_context_value = ctx.entry_function->getArg(1);
-  auto *values_llvm_type = arg_llvm_type_list.at(0);
-
-  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
-  auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  auto *u64list_llvm_type = ctx.complex_type.u64list_type;
-
-  llvm::Type *acc_llvm_type = nullptr;
-  (void)CodeGen::ValueTypeToLLVMType(ctx, sign.GetRetType(), &acc_llvm_type);
-
-  FunctionSignature group_count_sign("GroupCount", {ValueType::kU64List}, ValueType::kU64);
-  auto *group_count_func_type = llvm::FunctionType::get(i64_ty, {u64list_llvm_type}, false);
-  llvm::FunctionCallee group_count_callee =
-      ctx.module.getOrInsertFunction(group_count_sign.ToString(), group_count_func_type);
-  llvm::Value *distinct_value = ctx.builder.CreateCall(group_count_callee, {group_index_value}, "group_count");
-
-  // Mirror the *legacy* ctx-bearing signature of GroupSum so getOrInsertFunction
-  // lands on the same declaration that MappingToJIT publishes (and the same
-  // one FunctionNode codegen emits for direct user calls). That keeps GVN/CSE
-  // happy across sugar / direct call shapes.
-  FunctionSignature group_sum_sign("GroupSum",
-                                   {sign.GetParamTypes().at(0), ValueType::kU64List, ValueType::kU64, ValueType::kPtr},
-                                   sign.GetRetType());
-  auto *group_sum_func_type =
-      llvm::FunctionType::get(acc_llvm_type, {values_llvm_type, u64list_llvm_type, i64_ty, ptr_ty}, false);
-  llvm::FunctionCallee group_sum_callee =
-      ctx.module.getOrInsertFunction(group_sum_sign.ToString(), group_sum_func_type);
-  return ctx.builder.CreateCall(group_sum_callee, {values_value, group_index_value, distinct_value, exec_context_value},
-                                "group_sum");
-}
-
 Status InitGroupSumSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupSum", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupSumSugar));
+      FunctionSignature("GroupSum", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI64List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kI16List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kI32List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kI64List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupSum", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupSumSugar));
+      FunctionSignature("GroupSum", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU64List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kU16List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kU32List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kU64List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kF32List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupSum", {ValueType::kF64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupSumSugar));
+      EmitCheckedGroup));
   return Status::OK();
 }
 
 template <typename Count>
 Status InitGroupMaxFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
       reinterpret_cast<void *>(GroupMax<U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
       reinterpret_cast<void *>(GroupMax<I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
       reinterpret_cast<void *>(GroupMax<U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
       reinterpret_cast<void *>(GroupMax<I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
       reinterpret_cast<void *>(GroupMax<U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
       reinterpret_cast<void *>(GroupMax<I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupMax<U64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupMax<I64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
       reinterpret_cast<void *>(GroupMax<F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMax", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMax", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupMax<F64ListStruct, Count>)));
   return Status::OK();
 }
 
 template <typename Count>
 Status InitGroupMinFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kU8List),
       reinterpret_cast<void *>(GroupMin<U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kI8List),
       reinterpret_cast<void *>(GroupMin<I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kU16List),
       reinterpret_cast<void *>(GroupMin<U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kI16List),
       reinterpret_cast<void *>(GroupMin<I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kU32List),
       reinterpret_cast<void *>(GroupMin<U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kI32List),
       reinterpret_cast<void *>(GroupMin<I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kU64List),
       reinterpret_cast<void *>(GroupMin<U64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kI64List),
       reinterpret_cast<void *>(GroupMin<I64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF32List),
       reinterpret_cast<void *>(GroupMin<F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupMin", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupMin", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupMin<F64ListStruct, Count>)));
   return Status::OK();
 }
 
-llvm::Value *EmitGroupExtremaSugar(const std::string &kernel_name, const FunctionSignature &sign,
-                                   const std::vector<llvm::Type *> &arg_llvm_type_list,
-                                   const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx,
-                                   const char *call_name) {
-  auto *values_value = arg_llvm_value_list.at(0);
-  auto *group_index_value = arg_llvm_value_list.at(1);
-  auto *exec_context_value = ctx.entry_function->getArg(1);
-  auto *values_llvm_type = arg_llvm_type_list.at(0);
-
-  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
-  auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  auto *u64list_llvm_type = ctx.complex_type.u64list_type;
-
-  FunctionSignature group_count_sign("GroupCount", {ValueType::kU64List}, ValueType::kU64);
-  auto *group_count_func_type = llvm::FunctionType::get(i64_ty, {u64list_llvm_type}, false);
-  llvm::FunctionCallee group_count_callee =
-      ctx.module.getOrInsertFunction(group_count_sign.ToString(), group_count_func_type);
-  llvm::Value *distinct_value = ctx.builder.CreateCall(group_count_callee, {group_index_value}, "group_count");
-
-  // Mirror the *legacy* ctx-bearing signature of the GroupMin/GroupMax kernel
-  // so the IR-level declaration matches MappingToJIT's published symbol and
-  // FunctionNode codegen's direct-call name.
-  FunctionSignature kernel_sign(kernel_name,
-                                {sign.GetParamTypes().at(0), ValueType::kU64List, ValueType::kU64, ValueType::kPtr},
-                                sign.GetRetType());
-  auto *kernel_func_type =
-      llvm::FunctionType::get(values_llvm_type, {values_llvm_type, u64list_llvm_type, i64_ty, ptr_ty}, false);
-  llvm::FunctionCallee kernel_callee = ctx.module.getOrInsertFunction(kernel_sign.ToString(), kernel_func_type);
-  return ctx.builder.CreateCall(kernel_callee, {values_value, group_index_value, distinct_value, exec_context_value},
-                                call_name);
-}
-
-llvm::Value *EmitGroupMaxSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                               const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  return EmitGroupExtremaSugar("GroupMax", sign, arg_llvm_type_list, arg_llvm_value_list, ctx, "group_max");
-}
-
-llvm::Value *EmitGroupMinSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                               const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  return EmitGroupExtremaSugar("GroupMin", sign, arg_llvm_type_list, arg_llvm_value_list, ctx, "group_min");
-}
-
 Status InitGroupMaxSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupMax", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List), EmitGroupMaxSugar));
+      FunctionSignature("GroupMax", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupMax", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List), EmitGroupMaxSugar));
+      FunctionSignature("GroupMax", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kU16List, ValueType::kU64List}, ValueType::kU16List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kI16List, ValueType::kU64List}, ValueType::kI16List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kU32List, ValueType::kU64List}, ValueType::kU32List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kI32List, ValueType::kU64List}, ValueType::kI32List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kU64List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kI64List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kF32List, ValueType::kU64List}, ValueType::kF32List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMax", {ValueType::kF64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupMaxSugar));
+      EmitCheckedGroup));
   return Status::OK();
 }
 
 Status InitGroupMinSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupMin", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List), EmitGroupMinSugar));
+      FunctionSignature("GroupMin", {ValueType::kU8List, ValueType::kU64List}, ValueType::kU8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupMin", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List), EmitGroupMinSugar));
+      FunctionSignature("GroupMin", {ValueType::kI8List, ValueType::kU64List}, ValueType::kI8List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kU16List, ValueType::kU64List}, ValueType::kU16List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kI16List, ValueType::kU64List}, ValueType::kI16List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kU32List, ValueType::kU64List}, ValueType::kU32List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kI32List, ValueType::kU64List}, ValueType::kI32List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kU64List, ValueType::kU64List}, ValueType::kU64List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kI64List, ValueType::kU64List}, ValueType::kI64List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kF32List, ValueType::kU64List}, ValueType::kF32List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupMin", {ValueType::kF64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupMinSugar));
+      EmitCheckedGroup));
   return Status::OK();
 }
 
 template <typename Count>
 Status InitGroupAvgFunc(FunctionRegistry *reg, ValueType count_type) {
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kU8List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<U8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kI8List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<I8ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kU16List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<U16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kI16List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<I16ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kU32List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<U32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kI32List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<I32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kU64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<U64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kI64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<I64ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kF32List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<F32ListStruct, Count>)));
-  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
-      FunctionSignature("GroupAvg", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
+  JF_RETURN_NOT_OK(RegisterCheckedGroup(
+      reg, FunctionSignature("GroupAvg", {ValueType::kF64List, ValueType::kU64List, count_type}, ValueType::kF64List),
       reinterpret_cast<void *>(GroupAvg<F64ListStruct, Count>)));
   return Status::OK();
 }
 
-llvm::Value *EmitGroupAvgSugar(const FunctionSignature &sign, const std::vector<llvm::Type *> &arg_llvm_type_list,
-                               const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  auto *values_value = arg_llvm_value_list.at(0);
-  auto *group_index_value = arg_llvm_value_list.at(1);
-  auto *exec_context_value = ctx.entry_function->getArg(1);
-  auto *values_llvm_type = arg_llvm_type_list.at(0);
-
-  auto *i64_ty = llvm::Type::getInt64Ty(ctx.context);
-  auto *ptr_ty = llvm::PointerType::getUnqual(ctx.context);
-  auto *u64list_llvm_type = ctx.complex_type.u64list_type;
-
-  llvm::Type *acc_llvm_type = nullptr;
-  (void)CodeGen::ValueTypeToLLVMType(ctx, sign.GetRetType(), &acc_llvm_type);
-
-  FunctionSignature group_count_sign("GroupCount", {ValueType::kU64List}, ValueType::kU64);
-  auto *group_count_func_type = llvm::FunctionType::get(i64_ty, {u64list_llvm_type}, false);
-  llvm::FunctionCallee group_count_callee =
-      ctx.module.getOrInsertFunction(group_count_sign.ToString(), group_count_func_type);
-  llvm::Value *distinct_value = ctx.builder.CreateCall(group_count_callee, {group_index_value}, "group_count");
-
-  // Mirror the registry view of GroupAvg (no trailing exec_ctx in its
-  // Mirror the *legacy* ctx-bearing signature of GroupAvg so getOrInsertFunction
-  // lands on the same Function* MappingToJIT publishes and FunctionNode codegen
-  // emits for direct user calls.
-  FunctionSignature group_avg_sign("GroupAvg",
-                                   {sign.GetParamTypes().at(0), ValueType::kU64List, ValueType::kU64, ValueType::kPtr},
-                                   sign.GetRetType());
-  auto *group_avg_func_type =
-      llvm::FunctionType::get(acc_llvm_type, {values_llvm_type, u64list_llvm_type, i64_ty, ptr_ty}, false);
-  llvm::FunctionCallee group_avg_callee =
-      ctx.module.getOrInsertFunction(group_avg_sign.ToString(), group_avg_func_type);
-  return ctx.builder.CreateCall(group_avg_callee, {values_value, group_index_value, distinct_value, exec_context_value},
-                                "group_avg");
-}
-
 Status InitGroupAvgSugarFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupAvg", {ValueType::kU8List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      FunctionSignature("GroupAvg", {ValueType::kU8List, ValueType::kU64List}, ValueType::kF64List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
-      FunctionSignature("GroupAvg", {ValueType::kI8List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      FunctionSignature("GroupAvg", {ValueType::kI8List, ValueType::kU64List}, ValueType::kF64List), EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kU16List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kI16List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kU32List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kI32List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kU64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kI64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kF32List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   JF_RETURN_NOT_OK(reg->RegisterLLVMIntrinicFunc(
       FunctionSignature("GroupAvg", {ValueType::kF64List, ValueType::kU64List}, ValueType::kF64List),
-      EmitGroupAvgSugar));
+      EmitCheckedGroup));
   return Status::OK();
 }
 

@@ -15,6 +15,7 @@
 #include "exec_node.h"
 #include "function_registry.h"
 #include "gtest/gtest.h"
+#include "ir_codegen_context.h"
 #include "status.h"
 #include "type.h"
 
@@ -472,14 +473,42 @@ TEST(BinaryOPTest, StringComparisonRejectsDifferentComparatorReturnType) {
   EXPECT_EQ(std::get<uint8_t>(result), 1);
 }
 
-TEST(BinaryOPTest, StringComparisonRejectsIntrinsicComparator) {
+TEST(BinaryOPTest, StringComparisonUsesIntrinsicComparatorOverride) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
   const auto status = registry->RegisterLLVMIntrinicFunc(
       {"StringCmp", {ValueType::kString, ValueType::kString}, ValueType::kI32},
-      [](const auto&, const auto&, const auto&, auto&) -> llvm::Value* { return nullptr; }, true);
-  ASSERT_FALSE(status.ok());
-  EXPECT_NE(status.ToString().find("function kind"), std::string::npos);
+      [](const auto&, const auto&, const auto&, IRCodeGenContext& ctx) -> llvm::Value* {
+        return ctx.builder.getInt32(1);
+      },
+      true);
+  ASSERT_TRUE(status.ok());
+  const std::unique_ptr<ExecNode> op =
+      std::make_unique<BinaryOPNode>(BinaryOPType::kLess, std::make_unique<ConstantValueNode>(std::string("a")),
+                                     std::make_unique<ConstantValueNode>(std::string("b")));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(op, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<uint8_t>(result), 0);
+}
+
+TEST(BinaryOPTest, StringConcatenationUsesIntrinsicKernelOverride) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(registry
+                  ->RegisterLLVMIntrinicFunc(
+                      {"StringConcat", {ValueType::kString, ValueType::kString, ValueType::kPtr}, ValueType::kString},
+                      [](const auto&, const auto&, const auto& args, auto&) { return args[1]; }, true)
+                  .ok());
+  const std::unique_ptr<ExecNode> op =
+      std::make_unique<BinaryOPNode>(BinaryOPType::kAdd, std::make_unique<ConstantValueNode>(std::string("a")),
+                                     std::make_unique<ConstantValueNode>(std::string("b")));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(op, registry).ok());
+  RetType result;
+  ASSERT_TRUE(engine.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<std::string>(result), "b");
 }
 
 TEST(BinaryOPTest, StringConcatenationRejectsDifferentKernelReturnType) {

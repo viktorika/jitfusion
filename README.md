@@ -376,13 +376,17 @@ cannot be registered separately.
 
 Check every registration status. An existing name/parameter signature is
 rejected unless `allow_override=true` is passed deliberately. An override
-can replace the callback and attributes, but must keep the return type,
-function kind (C or LLVM intrinsic), and implicit execution-context
-requirement unchanged. Use `WithExecCtx` to override both the natural and
-explicit-context signatures together. A conflict on either signature leaves
-both unchanged. Callbacks must remain callable for the compiled engine's
-lifetime; keep any library
-providing their addresses loaded. Do not let C++ exceptions escape callbacks.
+can replace the callback, attributes, and implementation kind (C or LLVM
+intrinsic), but must keep the return type unchanged. C-to-C overrides also
+preserve the implicit execution-context requirement. Use `WithExecCtx` to
+override both the natural and explicit-context signatures together. A conflict
+on either signature leaves both unchanged. Overrides apply to future
+compilations, not existing compiled code; saved artifacts retain their compiled
+calls and require compatible linkable dependencies. Each signature is overridden
+independently, including explicit-context aliases. Internal-only functions cannot
+be called through a `FunctionNode` or overridden. Callbacks must remain callable
+for the compiled engine's lifetime; keep any library providing their addresses
+loaded. Do not let C++ exceptions escape callbacks.
 See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
 
 ## Errors and Execution Lifecycle
