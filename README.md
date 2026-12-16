@@ -18,8 +18,10 @@ codegen callback, not a DSL function body.
 ## Contents
 
 * [Build and install](#build)
+* [Platform support](#platform-support)
 * [AST usage](#how-to-use)
 * [Function registration and type matching](#function-registration-and-type-matching)
+* [Custom LLVM codegen](#custom-llvm-codegen)
 * [Errors and execution lifecycle](#errors-and-execution-lifecycle)
 * [Input / output memory contract](#input--output-memory-contract)
 * [Numeric operation preconditions](#numeric-operation-preconditions)
@@ -51,6 +53,28 @@ You can use the following command to check your version.
 ```bash
 llvm-config --version
 ```
+
+## Platform Support
+
+Platform coverage with LLVM 19.1.7 is as follows. The validated targets use
+64-bit pointers and little-endian data.
+
+| Platform | Validation / support status |
+| --- | --- |
+| Linux x86-64 (SysV ABI) | Supported; Release build and tests run in CI |
+| Linux AArch64 | Supported; Release build and tests run in CI |
+| macOS AArch64 (Apple Silicon) | Locally validated; not covered by CI |
+| macOS x86-64 | ABI handling exists, but this target is not covered by CI or the current local validation; compatibility is not guaranteed |
+| Windows x64 (Win64 ABI) | Not supported; string/list aggregate argument and return lowering is not implemented for this ABI |
+| RISC-V, PPC64, MIPS64, SystemZ, 32-bit targets, and other OS/ABI combinations | Not supported; native-call ABI handling has not been fully implemented and validated |
+
+LLVM supporting a target does not imply that JitFusion supports its C/C++
+ABI. Calls to built-in and registered C functions must agree with the host
+compiler's scalar and aggregate calling conventions. String/list callbacks
+use the fixed `{data, len}` structures from `type.h`; handling these values
+is target-specific, not just a matter of matching their memory layout.
+Unsupported targets are not necessarily rejected at compilation time;
+successful compilation alone does not establish ABI compatibility.
 
 ## CMake Build
 
@@ -389,6 +413,37 @@ for the compiled engine's lifetime; keep any library providing their addresses
 loaded. Do not let C++ exceptions escape callbacks.
 See [callback and data examples](athena/README.md#callbacks-and-data-lifetime).
 
+### Custom LLVM Codegen
+
+`RegisterLLVMIntrinicFunc` registers a callback that emits LLVM IR during
+compilation. Include `ir_codegen_context.h` to access its `IRCodeGenContext`.
+For ordinary native callbacks, prefer C-function registration and invocation
+through `FunctionNode`; this uses JitFusion's ABI handling on the
+[validated platforms](#platform-support).
+
+If a custom codegen callback directly emits a native C/C++ call with
+`ctx.builder.CreateCall(...)`, it bypasses JitFusion's internal function-call
+emission. The callback author must supply the target ABI's LLVM signature,
+calling convention, and parameter/return attributes, including:
+
+* Integer argument and return extension where required by the target ABI,
+  especially for `i8`/`u8` and `i16`/`u16`. Do not assume every target has the
+  same extension rules or that arguments and returns have identical rules.
+* String/list aggregate coercion, register/stack passing, `byval` and alignment
+  attributes, and hidden `sret` return pointers where required.
+* Consistent ABI attributes on the function declaration and each call site.
+  Execution-context arguments must also be supplied explicitly when emitting
+  a raw call; `WithExecCtx` registration does not inject them into `CreateCall`.
+
+LLVM lowers the LLVM calling convention to machine code, but does not infer
+the missing C/C++ frontend ABI information from a `{ptr, i64}` value or a
+function address. ABI mismatches can cause incorrect results or crashes even
+when the module passes LLVM verification.
+
+`CodeGen::EmitFunctionCall` is an internal helper in `src/codegen/codegen.h`,
+not a public API. Installed headers do not expose it; do not depend on private
+headers as a stable extension interface.
+
 ## Errors and Execution Lifecycle
 
 | Stage | Handling |
@@ -484,6 +539,7 @@ expressions.
 | Operation | Required input range |
 | --- | --- |
 | Integer `abs(x)` | The absolute value must be representable in the return type. `abs(i32)` excludes `INT32_MIN` (`-2147483648`), and `abs(i64)` excludes `INT64_MIN` (`-9223372036854775808`). |
+| `ListAdd` / `ListSub` / `ListMul` on `i32list` / `i64list` | Every mathematical element result must fit in the signed element type. This applies to both list-scalar and list-list overloads; results are not automatically widened. |
 | Signed-integer `Sum` / `GroupSum` | Accumulation uses `i64`. Every partial sum, in input order and separately for each group, must fit in `INT64_MIN..INT64_MAX`; a representable final sum alone is not sufficient. |
 | Integer division / modulo | The divisor must be nonzero. Signed operations also exclude the signed minimum divided by `-1`, using the operation's promoted integer type. Literal-zero validation does not check arbitrary runtime divisors. |
 | Integer `lhs << count` / `lhs >> count` | `0 <= count < N`, where `N` is the bit width of the left operand after integer promotion. `i8`, `u8`, `i16`, and `u16` promote to `i32`, so their counts must be in `0..31`, as for `i32`/`u32`; `i64`/`u64` allow `0..63`. |
@@ -496,6 +552,13 @@ For example, `Sum([INT64_MAX, 1, -1])` violates the partial-sum requirement
 even though its mathematical final sum fits in `i64`. Signed overflow does
 not guarantee wraparound or a `RuntimeError`. Unsigned-integer `Sum` and
 `GroupSum` instead accumulate in `u64` with defined modulo `2^64` wraparound.
+
+For example, `ListAdd([2147483647], 1)` and
+`ListMul([9223372036854775807i64], 2i64)` violate the signed element-result
+requirement. Overflow is unchecked undefined behavior, with no guaranteed
+wraparound or `RuntimeError`. This precondition applies with or without SIMD;
+observed wraparound in a SIMD batch does not establish a supported behavior
+for the operation or its scalar tail.
 
 The shift-count constraint applies to the original count value, before any
 narrowing to the left operand's type. Do not rely on truncation or hardware
