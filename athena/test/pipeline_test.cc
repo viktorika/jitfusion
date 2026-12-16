@@ -55,12 +55,12 @@ TEST(ComplexTest, PipelineRejectsVoidBindingBeforeBranchCodegen) {
                                        reinterpret_cast<void*>(StoreVoidBinding), 1)
                   .ok());
   AthenaPipeline pipeline;
-  auto status = pipeline.Compile({"x = store_void(output, 1); when true { x = store_void(output, 2); }"}, registry);
+  auto status = pipeline.Compile({"x = store_void(output, 1); if true { x = store_void(output, 2); }"}, registry);
   ASSERT_FALSE(status.ok());
   EXPECT_NE(status.ToString().find("Parse Error"), std::string::npos);
   EXPECT_NE(status.ToString().find("cannot bind void result to variable 'x'"), std::string::npos);
 
-  status = pipeline.Compile({"store_void(output, 1); when true { store_void(output, 2); }"}, registry);
+  status = pipeline.Compile({"store_void(output, 1); if true { store_void(output, 2); }"}, registry);
   ASSERT_TRUE(status.ok()) << status.ToString();
   int32_t output = 0;
   ASSERT_TRUE(pipeline.Execute(nullptr, &output).ok());
@@ -523,7 +523,7 @@ TEST(IsolatedScopeTest, SameVarNameDifferentLoadIndex) {
   EXPECT_EQ(output[2], 90);
 }
 
-TEST(IsolatedScopeTest, SameVarNameWithWhenBlock) {
+TEST(IsolatedScopeTest, SameVarNameWithIfBlock) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -539,7 +539,7 @@ TEST(IsolatedScopeTest, SameVarNameWithWhenBlock) {
   std::string code1 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 2.0f32;
   }
   store(output, 0, r);
@@ -548,7 +548,7 @@ TEST(IsolatedScopeTest, SameVarNameWithWhenBlock) {
   std::string code2 = R"(
   a = load(entry_arg, 0);
   r = 100.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 3.0f32;
   }
   store(output, 1, r);
@@ -565,7 +565,7 @@ TEST(IsolatedScopeTest, SameVarNameWithWhenBlock) {
   EXPECT_EQ(output[1], 30);
 }
 
-TEST(IsolatedScopeTest, SameVarNameWithWhenElifElse) {
+TEST(IsolatedScopeTest, SameVarNameWithIfElifElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -581,7 +581,7 @@ TEST(IsolatedScopeTest, SameVarNameWithWhenElifElse) {
   std::string code1 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 10.0f32 {
+  if a > 10.0f32 {
     r = a * 3.0f32;
   } elif a > 5.0f32 {
     r = a * 2.0f32;
@@ -594,7 +594,7 @@ TEST(IsolatedScopeTest, SameVarNameWithWhenElifElse) {
   std::string code2 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 10.0f32 {
+  if a > 10.0f32 {
     r = a + 100.0f32;
   } elif a > 5.0f32 {
     r = a + 50.0f32;
@@ -722,7 +722,7 @@ TEST(IsolatedScopeTest, DifferentGroupsSameVarNames) {
   EXPECT_EQ(output[3], 20);
 }
 
-TEST(IsolatedScopeTest, SameVarNameWithNestedWhen) {
+TEST(IsolatedScopeTest, SameVarNameWithNestedIf) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -738,9 +738,9 @@ TEST(IsolatedScopeTest, SameVarNameWithNestedWhen) {
   std::string code1 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     r = 1.0f32;
-    when a > 10.0f32 {
+    if a > 10.0f32 {
       r = 2.0f32;
     }
   }
@@ -750,9 +750,9 @@ TEST(IsolatedScopeTest, SameVarNameWithNestedWhen) {
   std::string code2 = R"(
   a = load(entry_arg, 0);
   r = 100.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     r = 200.0f32;
-    when a > 10.0f32 {
+    if a > 10.0f32 {
       r = 300.0f32;
     }
   }
@@ -770,7 +770,7 @@ TEST(IsolatedScopeTest, SameVarNameWithNestedWhen) {
   EXPECT_EQ(output[1], 300);
 }
 
-TEST(IsolatedScopeTest, SameVarNameStoreInsideWhen) {
+TEST(IsolatedScopeTest, SameVarNameStoreInsideIf) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -785,7 +785,7 @@ TEST(IsolatedScopeTest, SameVarNameStoreInsideWhen) {
 
   std::string code1 = R"(
   val = load(entry_arg, 0);
-  when val > 5.0f32 {
+  if val > 5.0f32 {
     store(output, 0, val * 2.0f32);
   } else {
     store(output, 0, val);
@@ -794,7 +794,7 @@ TEST(IsolatedScopeTest, SameVarNameStoreInsideWhen) {
 
   std::string code2 = R"(
   val = load(entry_arg, 0);
-  when val > 5.0f32 {
+  if val > 5.0f32 {
     store(output, 1, val + 100.0f32);
   } else {
     store(output, 1, val + 10.0f32);

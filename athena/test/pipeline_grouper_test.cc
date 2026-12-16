@@ -8,7 +8,6 @@
 #include "pipeline_grouper.h"
 #include "ast_builder.h"
 #include "gtest/gtest.h"
-#include "test_helper.h"
 
 using athena::PipelineGrouper;
 using athena::ProgramAstBuilder;
@@ -359,12 +358,12 @@ TEST(PipelineGrouperGroupTest, ChainOverlapTwoGroups) {
   EXPECT_EQ(sizes[1], 3);
 }
 
-// Pipelines with when blocks sharing same load indices should merge.
-TEST(PipelineGrouperGroupTest, WhenBlocksSameLoadMerged) {
+// Pipelines with if blocks sharing same load indices should merge.
+TEST(PipelineGrouperGroupTest, IfBlocksSameLoadMerged) {
   std::string code1 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 2.0f32;
   }
   store(output, 0, r);
@@ -372,7 +371,7 @@ TEST(PipelineGrouperGroupTest, WhenBlocksSameLoadMerged) {
   std::string code2 = R"(
   a = load(entry_arg, 0);
   r = 100.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 3.0f32;
   }
   store(output, 1, r);
@@ -389,12 +388,12 @@ TEST(PipelineGrouperGroupTest, WhenBlocksSameLoadMerged) {
   EXPECT_EQ(GetChildCount(groups[0]), 2);
 }
 
-// Pipelines with when blocks loading from different indices should separate.
-TEST(PipelineGrouperGroupTest, WhenBlocksDifferentLoadSeparated) {
+// Pipelines with if blocks loading from different indices should separate.
+TEST(PipelineGrouperGroupTest, IfBlocksDifferentLoadSeparated) {
   std::string code1 = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 2.0f32;
   }
   store(output, 0, r);
@@ -402,7 +401,7 @@ TEST(PipelineGrouperGroupTest, WhenBlocksDifferentLoadSeparated) {
   std::string code2 = R"(
   a = load(entry_arg, 1);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = a * 3.0f32;
   }
   store(output, 1, r);

@@ -146,7 +146,7 @@ int main() {
   const std::vector<std::string> programs{
       R"(x = load(entry_arg, 0);
          y = 0;
-         when x > 0 { y = x * 2; }
+         if (x > 0) { y = x * 2; }
          else { y = -1; }
          store(output, 0, y);)",
       R"(x = load(entry_arg, 1);
@@ -196,32 +196,38 @@ string/list ownership, and compiled-artifact save/load.
 
 ## DSL Rule
 
-* 1.Each pipeline code string contains a sequence of statements, with each statement ending with a semicolon ";". Statements within one pipeline follow DSL statement order and control-flow semantics; execution order between pipeline code strings is not guaranteed (see [Execution order](#execution-order)).
+* 1.Each pipeline code string contains a sequence of statements. Assignment and expression statements end with a semicolon ";"; block-level conditionals do not. Statements within one pipeline follow DSL statement order and control-flow semantics; execution order between pipeline code strings is not guaranteed (see [Execution order](#execution-order)).
 
-* 2.The format of a statement must be constructed as follows: {ID} = {Expression}, where ID is understood as a variable name and Expression is an expression. Of course, you can also use just an expression without an ID, and it is still valid. You can also use `let` to declare a constant variable: `let {ID} = {Expression}`. A `let`-declared variable cannot be reassigned later (including inside `when` branches). Attempting to reassign a `let` variable or redeclare an existing variable with `let` will result in a compile-time error.
+* 2.The format of a statement must be constructed as follows: {ID} = {Expression}, where ID is understood as a variable name and Expression is an expression. Of course, you can also use just an expression without an ID, and it is still valid. You can also use `let` to declare a constant variable: `let {ID} = {Expression}`. A `let`-declared variable cannot be reassigned later (including inside conditional branches). Attempting to reassign a `let` variable or redeclare an existing variable with `let` will result in a compile-time error.
 
-* 3.In addition to supporting various operations, expressions also support several types of special syntax. Function syntax: {function_name}({arg1}, {arg2}, ...). It also supports switch statements and if statements. Following the principle of simplicity, the syntax for switch and if statements is similar to function syntax: if({condition}, {true_expression}, {false_expression}), switch({case1}, {value1}, {case2}, {value2}..., {default_value}).
+* 3.Expressions support function calls `{function_name}({arg1}, {arg2}, ...)` and conditional expressions `if({condition}, {true_expression}, {false_expression})` and `switch({case1}, {value1}, {case2}, {value2}, ..., {default_value})`. These conditional expressions select a value; they are distinct from the block-level conditional statements below.
 
-* 4.Block-level conditional statements are supported using the `when`/`elif`/`else` syntax (only available in pipeline mode, not in expression mode). Unlike the expression-level `if()`, `when` blocks can modify outer-scope variables within their branches. The syntax is:
+* 4.Block-level conditional statements use `if`/`elif`/`else` (only available in pipeline mode, not in expression mode). Unlike the expression-level `if(condition, then_value, else_value)`, these blocks can modify outer-scope variables within their branches. The recommended syntax is:
 
 ```
 x = 1;
 result = 0;
-when x > 0 {
+if (x > 0) {
   result = 1;
-} elif x < 0 {
+} elif (x < 0) {
   result = -1;
 } else {
   result = 0;
 }
 ```
 
-Note: Variables modified inside `when` branches must maintain the same type as their original declaration. Nested `when` blocks are also supported.
-`elif` branches are optional; at most one `else` is allowed, and it must be
-last. A completed `when` chain has no trailing semicolon.
-Each `when`, `elif`, and `else` branch body must contain at least one
-statement. Empty blocks and blocks containing only comments are syntax
-errors; a standalone `;` is not a valid statement.
+Variables modified inside branches must maintain the same type as their
+original declaration. Nested conditional blocks are also supported.
+Parentheses around block conditions are optional, but braces are required.
+Use `elif` for additional conditions; `else if` is not supported.
+For compatibility with existing programs, `when condition { ... }` remains
+accepted as an alias for block-level `if`. New code should use `if`.
+Additional conditional branches are optional; at most one final `else` is
+allowed. A completed chain has no trailing semicolon.
+Every branch body must contain at least one statement. Empty blocks and
+blocks containing only comments are syntax errors; a standalone `;` is not
+a valid statement. The expression form `if()` requires exactly three
+arguments; other argument counts are syntax errors.
 
 * 5.You can obtain the input parameter pointer through the `entry_arg` name and the output parameter pointer through the `output` name. (The `exec_ctx` identifier is also still recognised as a legacy keyword that materialises the `ExecContext` pointer; new code does not need to pass it because functions registered via `RegisterReadOnlyCFuncWithExecCtx` get it injected by codegen.)
 
@@ -309,11 +315,13 @@ the first matching value, or the default. It is not C++'s selector/case
 switch syntax. All branches are type-checked even when a condition is a
 constant. Branch result types must be identical or compatible numeric types.
 
-`when` / `elif` evaluates conditions in order and executes at most one body;
+Block-level `if` / `elif` evaluates
+conditions in order and executes at most one body;
 an optional `else` runs if none match. With no match and no `else`, outer
 variables retain their previous values. Ordinary function calls do not
 provide conditional argument evaluation; put expensive or fallible work
-inside an `if` / `switch` branch or a `when` body when it must be conditional.
+inside an `if()` / `switch()` branch or a conditional block body when it
+must be conditional.
 
 ### Variables and Scopes
 
@@ -327,13 +335,13 @@ is a compile error. Reassigning an existing name must preserve its type.
 redeclare a visible name. A plain assignment to an existing outer name
 updates that name rather than declaring a new shadowing variable.
 
-A variable first defined in a `when` body is local to that body and its
-nested blocks. It is not visible in sibling `elif` / `else` branches or
+A variable first defined in a conditional block body is local to that body
+and its nested blocks. It is not visible in sibling branches or
 after the chain. Initialize a variable before the chain if it must survive:
 
 ```text
 r = 0;
-when true { local = 2; r = local; }
+if (true) { local = 2; r = local; }
 // r is visible here; local is not.
 ```
 
@@ -504,8 +512,9 @@ optimizes the programs but does not return their final values through
 
 Expression mode evaluates statements in source order and returns the value of
 the final statement, whether it is an assignment or a standalone expression.
-The program must be nonempty and end with a non-void expression. `when` blocks
-remain available only in pipeline mode.
+The program must be nonempty and end with a non-void expression. Conditional
+blocks remain available only in pipeline mode; expression-level
+`if(condition, then_value, else_value)` is supported in both modes.
 
 An assignment evaluates its right-hand side before binding its name. A variable
 reference uses that binding instead of cloning and reevaluating the defining

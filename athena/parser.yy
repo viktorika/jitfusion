@@ -167,6 +167,7 @@ YY_DECL;
 %nterm <std::unique_ptr<jitfusion::ExecNode>> boolean;
 
 %nterm <std::unique_ptr<jitfusion::ExecNode>> when_block;
+%nterm <std::unique_ptr<jitfusion::ExecNode>> conditional_head;
 %nterm <std::vector<std::unique_ptr<jitfusion::ExecNode>>> when_tail;
 %nterm <std::vector<std::unique_ptr<jitfusion::ExecNode>>> elif_chain;
 %nterm <std::unique_ptr<jitfusion::ExecNode>> block;
@@ -319,7 +320,14 @@ infix_function:
 ;
 
 named_function:
-  "if" "(" args ")" { $$ = WithLoc(std::make_unique<jitfusion::IfNode>(std::move($3)), @$, builder.GetSourceCode()); }
+  "if" "(" expr "," expr "," expr ")" {
+    std::vector<std::unique_ptr<jitfusion::ExecNode>> args;
+    args.reserve(3);
+    args.emplace_back(std::move($3));
+    args.emplace_back(std::move($5));
+    args.emplace_back(std::move($7));
+    $$ = WithLoc(std::make_unique<jitfusion::IfNode>(std::move(args)), @$, builder.GetSourceCode());
+  }
 |  IDENTIFIER "(" args ")" { $$ = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move($1), std::move($3)), @$, builder.GetSourceCode()); }
 |  IDENTIFIER "(" ")" { $$ = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move($1), std::vector<std::unique_ptr<ExecNode>>{}), @$, builder.GetSourceCode());}
 | term "in" term {
@@ -332,18 +340,24 @@ named_function:
 ;
 
 when_block:
-  "when" expr "{" block "}" when_tail {
+  conditional_head "{" block "}" when_tail {
     if (builder.IsExpressionMode()) {
-      error(@1, "when block is not allowed in expression mode");
+      error(@1, "block-level conditionals are not allowed in expression mode");
       YYERROR;
     }
     std::vector<std::unique_ptr<jitfusion::ExecNode>> args;
-    args.reserve(2 + $6.size());
-    args.emplace_back(std::move($2));
-    args.emplace_back(std::move($4));
-    args.insert(args.end(), std::make_move_iterator($6.begin()), std::make_move_iterator($6.end()));
+    args.reserve(2 + $5.size());
+    args.emplace_back(std::move($1));
+    args.emplace_back(std::move($3));
+    args.insert(args.end(), std::make_move_iterator($5.begin()), std::make_move_iterator($5.end()));
     $$ = WithLoc(std::make_unique<jitfusion::IfBlockNode>(std::move(args)), @$, builder.GetSourceCode());
   }
+;
+
+// Parse the condition before reducing so if() can share the same keyword.
+conditional_head:
+  "if" expr { $$ = std::move($2); }
+| "when" expr { $$ = std::move($2); }
 ;
 
 when_tail:

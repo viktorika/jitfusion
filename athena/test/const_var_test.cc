@@ -95,7 +95,7 @@ TEST(ConstVarTest, ReassignMutableVarShouldSucceed) {
   EXPECT_EQ(output[0], 11.0F);
 }
 
-TEST(ConstVarTest, ModifyConstVarInWhenShouldFail) {
+TEST(ConstVarTest, ModifyConstVarInIfShouldFail) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -106,7 +106,7 @@ TEST(ConstVarTest, ModifyConstVarInWhenShouldFail) {
 
   std::string code = R"(
   let a = load(entry_arg, 0);
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     a = 1.0f32;
   }
   )";
@@ -147,7 +147,7 @@ TEST(ConstVarTest, MixedConstAndMutableVars) {
   EXPECT_EQ(output[0], 12.0F);  // (5 + 1) * 2 = 12
 }
 
-TEST(ConstVarTest, ModifyMutableVarInWhenShouldSucceed) {
+TEST(ConstVarTest, ModifyMutableVarInIfShouldSucceed) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -163,7 +163,7 @@ TEST(ConstVarTest, ModifyMutableVarInWhenShouldSucceed) {
   std::string code = R"(
   let a = load(entry_arg, 0);
   b = 0.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     b = a + 1.0f32;
   } else {
     b = a - 1.0f32;
@@ -222,7 +222,7 @@ TEST(ConstVarTest, LetRedeclareThenReassignShouldFail) {
   EXPECT_NE(st.ToString().find("cannot redeclare variable 'a' with let"), std::string::npos) << st.ToString();
 }
 
-TEST(ConstVarTest, NestedWhenThirdLayerReadFirstLayerConst) {
+TEST(ConstVarTest, NestedIfThirdLayerReadFirstLayerConst) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -238,9 +238,9 @@ TEST(ConstVarTest, NestedWhenThirdLayerReadFirstLayerConst) {
   std::string code = R"(
   let a = load(entry_arg, 0);
   b = 0.0f32;
-  when a > 0.0f32 {
-    when a > 5.0f32 {
-      when a > 10.0f32 {
+  if a > 0.0f32 {
+    if a > 5.0f32 {
+      if a > 10.0f32 {
         b = a + 100.0f32;
       }
     }
@@ -258,7 +258,7 @@ TEST(ConstVarTest, NestedWhenThirdLayerReadFirstLayerConst) {
   EXPECT_EQ(output[0], 115.0F);  // 15 + 100 = 115
 }
 
-TEST(ConstVarTest, NestedWhenThirdLayerReadSecondLayerConst) {
+TEST(ConstVarTest, NestedIfThirdLayerReadSecondLayerConst) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -274,10 +274,10 @@ TEST(ConstVarTest, NestedWhenThirdLayerReadSecondLayerConst) {
   std::string code = R"(
   let a = load(entry_arg, 0);
   b = 0.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     let c = a * 2.0f32;
-    when c > 10.0f32 {
-      when c > 20.0f32 {
+    if c > 10.0f32 {
+      if c > 20.0f32 {
         b = c + 1.0f32;
       }
     }
@@ -295,7 +295,7 @@ TEST(ConstVarTest, NestedWhenThirdLayerReadSecondLayerConst) {
   EXPECT_EQ(output[0], 31.0F);  // 15 * 2 + 1 = 31
 }
 
-TEST(ConstVarTest, NestedWhenSecondLayerReadFirstLayerConst) {
+TEST(ConstVarTest, NestedIfSecondLayerReadFirstLayerConst) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -312,9 +312,9 @@ TEST(ConstVarTest, NestedWhenSecondLayerReadFirstLayerConst) {
   let a = load(entry_arg, 0);
   let b = load(entry_arg, 1);
   result = 0.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     let c = a + b;
-    when c > 10.0f32 {
+    if c > 10.0f32 {
       result = c * a;
     }
   }
@@ -331,7 +331,7 @@ TEST(ConstVarTest, NestedWhenSecondLayerReadFirstLayerConst) {
   EXPECT_EQ(output[0], 65.0F);  // c = 5 + 8 = 13, result = 13 * 5 = 65
 }
 
-TEST(ConstVarTest, NestedWhenThirdLayerModifyFirstLayerConstShouldFail) {
+TEST(ConstVarTest, NestedIfThirdLayerModifyFirstLayerConstShouldFail) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -342,9 +342,9 @@ TEST(ConstVarTest, NestedWhenThirdLayerModifyFirstLayerConstShouldFail) {
 
   std::string code = R"(
   let a = load(entry_arg, 0);
-  when a > 0.0f32 {
-    when a > 5.0f32 {
-      when a > 10.0f32 {
+  if a > 0.0f32 {
+    if a > 5.0f32 {
+      if a > 10.0f32 {
         a = 999.0f32;
       }
     }
@@ -357,7 +357,7 @@ TEST(ConstVarTest, NestedWhenThirdLayerModifyFirstLayerConstShouldFail) {
   EXPECT_NE(st.ToString().find("cannot reassign const variable 'a'"), std::string::npos) << st.ToString();
 }
 
-TEST(ConstVarTest, NestedWhenThirdLayerModifySecondLayerConstShouldFail) {
+TEST(ConstVarTest, NestedIfThirdLayerModifySecondLayerConstShouldFail) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -368,10 +368,10 @@ TEST(ConstVarTest, NestedWhenThirdLayerModifySecondLayerConstShouldFail) {
 
   std::string code = R"(
   let a = load(entry_arg, 0);
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     let b = a + 1.0f32;
-    when b > 5.0f32 {
-      when b > 10.0f32 {
+    if b > 5.0f32 {
+      if b > 10.0f32 {
         b = 999.0f32;
       }
     }
@@ -384,7 +384,7 @@ TEST(ConstVarTest, NestedWhenThirdLayerModifySecondLayerConstShouldFail) {
   EXPECT_NE(st.ToString().find("cannot reassign const variable 'b'"), std::string::npos) << st.ToString();
 }
 
-TEST(ConstVarTest, NestedWhenSecondLayerModifyFirstLayerConstShouldFail) {
+TEST(ConstVarTest, NestedIfSecondLayerModifyFirstLayerConstShouldFail) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -395,8 +395,8 @@ TEST(ConstVarTest, NestedWhenSecondLayerModifyFirstLayerConstShouldFail) {
 
   std::string code = R"(
   let a = load(entry_arg, 0);
-  when a > 0.0f32 {
-    when a > 5.0f32 {
+  if a > 0.0f32 {
+    if a > 5.0f32 {
       a = 999.0f32;
     }
   }
@@ -408,7 +408,7 @@ TEST(ConstVarTest, NestedWhenSecondLayerModifyFirstLayerConstShouldFail) {
   EXPECT_NE(st.ToString().find("cannot reassign const variable 'a'"), std::string::npos) << st.ToString();
 }
 
-TEST(ConstVarTest, NestedWhenMixedConstAndMutableComplex) {
+TEST(ConstVarTest, NestedIfMixedConstAndMutableComplex) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -424,12 +424,12 @@ TEST(ConstVarTest, NestedWhenMixedConstAndMutableComplex) {
   std::string code = R"(
   let a = load(entry_arg, 0);
   result = 0.0f32;
-  when a > 0.0f32 {
+  if a > 0.0f32 {
     let b = a * 3.0f32;
     result = b;
-    when b > 10.0f32 {
+    if b > 10.0f32 {
       let c = a + b;
-      when c > 50.0f32 {
+      if c > 50.0f32 {
         result = c + a + b;
       }
     }

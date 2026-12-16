@@ -45,7 +45,7 @@ int main() {
   const std::vector<std::string> programs{
       R"(x = load(entry_arg, 0);
          y = 0;
-         when x > 0 { y = x * 2; }
+         if (x > 0) { y = x * 2; }
          else { y = -1; }
          store(output, 0, y);)",
       R"(x = load(entry_arg, 1);

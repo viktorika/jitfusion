@@ -203,7 +203,7 @@ TEST_F(ConditionalBindingTest, NoOpOutsideConditionalArgumentsRemainsAllowed) {
   CheckPaths(Add(Switch(Load(1), Constant(1), Load(2), Constant(2), Constant(0)), Local(1)), {{210, 410, 310, 310}});
 }
 
-TEST_F(ConditionalBindingTest, RejectsNoOpInWhenAndElifConditions) {
+TEST_F(ConditionalBindingTest, RejectsNoOpInIfBlockConditions) {
   for (size_t position : {0U, 2U}) {
     SCOPED_TRACE(position);
     std::vector<Node> args;

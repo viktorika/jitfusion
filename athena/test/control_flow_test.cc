@@ -101,7 +101,7 @@ TYPED_TEST(FloatingTruthTest, LogicalOperatorsMatchCpp) {
   }
 }
 
-TYPED_TEST(FloatingTruthTest, WhenAndElifMatchCpp) {
+TYPED_TEST(FloatingTruthTest, IfAndElifMatchCpp) {
   ASSERT_TRUE(this->registry_
                   ->RegisterStoreCFunc(
                       FunctionSignature("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid),
@@ -111,11 +111,11 @@ TYPED_TEST(FloatingTruthTest, WhenAndElifMatchCpp) {
   const std::string code = R"(
     x = load(entry_arg);
     r1 = 0f32;
-    when x { r1 = 1f32; }
+    if x { r1 = 1f32; }
     r2 = 0f32;
-    when x { r2 = 1f32; } else { r2 = 2f32; }
+    if x { r2 = 1f32; } else { r2 = 2f32; }
     r3 = 0f32;
-    when not x { r3 = 2f32; } elif x { r3 = 1f32; } else { r3 = 3f32; }
+    if not x { r3 = 2f32; } elif x { r3 = 1f32; } else { r3 = 3f32; }
     store(output, 0, r1);
     store(output, 1, r2);
     store(output, 2, r3);

@@ -281,7 +281,7 @@ The AST API exposes the following node types:
 
     NoOPNode: Ordered statement sequence. Discards results by default; kLastValue returns the final child's value without changing scope behavior.
 
-    IfBlockNode: Block-level if node. Unlike IfNode (which is an expression returning a value), IfBlockNode is a statement-level control flow node that can modify outer-scope variables within its branches. It supports when/elif/else semantics and is used in pipeline mode.
+    IfBlockNode: Block-level if node. Unlike IfNode (which is an expression returning a value), IfBlockNode is a statement-level control flow node that can modify outer-scope variables within its branches. Athena uses if/elif/else syntax in pipeline mode.
 
     RefNode: Reference node. Used in expression and pipeline modes to reference a named variable bound in an earlier statement, avoiding redundant subtree cloning and reducing IR bloat.
 
@@ -292,9 +292,9 @@ definitions or assignments. `Compile` rejects `NoOPNode` anywhere in their
 argument subtrees, including conditions and the default branch. The same rule
 applies to both operand subtrees of short-circuit `and`/`or`, even when nested
 inside another expression. Bind values outside these expressions and use
-`RefNode` to reference them. Use `IfBlockNode`/Athena `when` for branch-local
-variables and conditional assignments to outer variables. Its `when` and
-`elif` condition subtrees also reject `NoOPNode`.
+`RefNode` to reference them. Use `IfBlockNode`/Athena conditional blocks for
+branch-local variables and conditional assignments to outer variables.
+Their condition subtrees also reject `NoOPNode`.
 
 
 
