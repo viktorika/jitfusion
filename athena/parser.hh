@@ -479,6 +479,7 @@ namespace athena {
       // infix_function
       // named_function
       // when_block
+      // conditional_head
       // block
       // arg
       // boolean
@@ -699,13 +700,14 @@ namespace athena {
         S_infix_function = 69,                   // infix_function
         S_named_function = 70,                   // named_function
         S_when_block = 71,                       // when_block
-        S_when_tail = 72,                        // when_tail
-        S_elif_chain = 73,                       // elif_chain
-        S_block = 74,                            // block
-        S_75_1 = 75,                             // $@1
-        S_args = 76,                             // args
-        S_arg = 77,                              // arg
-        S_boolean = 78                           // boolean
+        S_conditional_head = 72,                 // conditional_head
+        S_when_tail = 73,                        // when_tail
+        S_elif_chain = 74,                       // elif_chain
+        S_block = 75,                            // block
+        S_76_1 = 76,                             // $@1
+        S_args = 77,                             // args
+        S_arg = 78,                              // arg
+        S_boolean = 79                           // boolean
       };
     };
 
@@ -793,6 +795,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -1150,6 +1153,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -1247,6 +1251,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -1355,6 +1360,7 @@ switch (yykind)
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -2875,9 +2881,9 @@ switch (yykind)
     /// Constants.
     enum
     {
-      yylast_ = 469,     ///< Last index in yytable_.
-      yynnts_ = 22,  ///< Number of nonterminal symbols.
-      yyfinal_ = 60 ///< Termination state number.
+      yylast_ = 535,     ///< Last index in yytable_.
+      yynnts_ = 23,  ///< Number of nonterminal symbols.
+      yyfinal_ = 63 ///< Termination state number.
     };
 
 
@@ -2954,6 +2960,7 @@ switch (yykind)
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -3068,6 +3075,7 @@ switch (yykind)
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -3184,7 +3192,7 @@ switch (yykind)
 
 #line 10 "parser.yy"
 } // athena
-#line 3188 "parser.hh"
+#line 3196 "parser.hh"
 
 
 // "%code provides" blocks.
@@ -3195,7 +3203,7 @@ switch (yykind)
 // ... and declare it for the parser's sake.
 YY_DECL;
 
-#line 3199 "parser.hh"
+#line 3207 "parser.hh"
 
 
 #endif // !YY_YY_PARSER_HH_INCLUDED

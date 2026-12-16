@@ -288,6 +288,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -386,6 +387,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -484,6 +486,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -581,6 +584,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -933,6 +937,7 @@ namespace athena {
       case symbol_kind::S_infix_function: // infix_function
       case symbol_kind::S_named_function: // named_function
       case symbol_kind::S_when_block: // when_block
+      case symbol_kind::S_conditional_head: // conditional_head
       case symbol_kind::S_block: // block
       case symbol_kind::S_arg: // arg
       case symbol_kind::S_boolean: // boolean
@@ -986,79 +991,79 @@ namespace athena {
           switch (yyn)
             {
   case 2: // program: statement
-#line 204 "parser.yy"
+#line 205 "parser.yy"
             { 
     builder.AddStatement(std::move(yystack_[0].value.as < Statement > ()));
     yylhs.value.as < void* > () = nullptr;
   }
-#line 995 "parser.cc"
+#line 1000 "parser.cc"
     break;
 
   case 3: // program: program statement
-#line 208 "parser.yy"
+#line 209 "parser.yy"
                     {
   builder.AddStatement(std::move(yystack_[0].value.as < Statement > ()));
   yylhs.value.as < void* > () = nullptr;
 }
-#line 1004 "parser.cc"
+#line 1009 "parser.cc"
     break;
 
   case 4: // statement: "identifier" "=" expr ";"
-#line 214 "parser.yy"
+#line 215 "parser.yy"
                           { yylhs.value.as < Statement > () = Statement(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1010 "parser.cc"
+#line 1015 "parser.cc"
     break;
 
   case 5: // statement: "let" "identifier" "=" expr ";"
-#line 215 "parser.yy"
+#line 216 "parser.yy"
                                 { yylhs.value.as < Statement > () = Statement(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), true); }
-#line 1016 "parser.cc"
+#line 1021 "parser.cc"
     break;
 
   case 6: // statement: expr ";"
-#line 216 "parser.yy"
+#line 217 "parser.yy"
            { yylhs.value.as < Statement > () = Statement(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1022 "parser.cc"
+#line 1027 "parser.cc"
     break;
 
   case 7: // statement: when_block
-#line 217 "parser.yy"
+#line 218 "parser.yy"
              { yylhs.value.as < Statement > () = Statement(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())); }
-#line 1028 "parser.cc"
+#line 1033 "parser.cc"
     break;
 
   case 8: // expr: term
-#line 219 "parser.yy"
+#line 220 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1034 "parser.cc"
+#line 1039 "parser.cc"
     break;
 
   case 9: // term: literal
-#line 223 "parser.yy"
+#line 224 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1040 "parser.cc"
+#line 1045 "parser.cc"
     break;
 
   case 10: // term: function
-#line 224 "parser.yy"
+#line 225 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1046 "parser.cc"
+#line 1051 "parser.cc"
     break;
 
   case 11: // term: boolean
-#line 225 "parser.yy"
+#line 226 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1052 "parser.cc"
+#line 1057 "parser.cc"
     break;
 
   case 12: // term: "(" term ")"
-#line 226 "parser.yy"
+#line 227 "parser.yy"
                { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1058 "parser.cc"
+#line 1063 "parser.cc"
     break;
 
   case 13: // term: "identifier"
-#line 227 "parser.yy"
+#line 228 "parser.yy"
              {
     auto node = builder.MakeRefNode(yystack_[0].value.as < std::string > ());
     if (!node) {
@@ -1067,171 +1072,171 @@ namespace athena {
     }
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::move(node), yylhs.location, builder.GetSourceCode());
   }
-#line 1071 "parser.cc"
+#line 1076 "parser.cc"
     break;
 
   case 14: // term: "entry_arg"
-#line 235 "parser.yy"
+#line 236 "parser.yy"
             { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::EntryArgumentNode>(new jitfusion::EntryArgumentNode), yylhs.location, builder.GetSourceCode()); }
-#line 1077 "parser.cc"
+#line 1082 "parser.cc"
     break;
 
   case 15: // term: "exec_ctx"
-#line 236 "parser.yy"
+#line 237 "parser.yy"
            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::ExecContextNode>(new jitfusion::ExecContextNode), yylhs.location, builder.GetSourceCode()); }
-#line 1083 "parser.cc"
+#line 1088 "parser.cc"
     break;
 
   case 16: // term: "output"
-#line 237 "parser.yy"
+#line 238 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::unique_ptr<jitfusion::OutputNode>(new jitfusion::OutputNode), yylhs.location, builder.GetSourceCode()); }
-#line 1089 "parser.cc"
+#line 1094 "parser.cc"
     break;
 
   case 17: // literal: numeric_literal
-#line 241 "parser.yy"
+#line 242 "parser.yy"
                   { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1095 "parser.cc"
+#line 1100 "parser.cc"
     break;
 
   case 18: // literal: "string"
-#line 242 "parser.yy"
+#line 243 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(yystack_[0].value.as < std::string > ()), yylhs.location, builder.GetSourceCode()); }
-#line 1101 "parser.cc"
+#line 1106 "parser.cc"
     break;
 
   case 19: // literal: list
-#line 243 "parser.yy"
+#line 244 "parser.yy"
        { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1107 "parser.cc"
+#line 1112 "parser.cc"
     break;
 
   case 20: // literal: "true"
-#line 244 "parser.yy"
+#line 245 "parser.yy"
          { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(1)), yylhs.location, builder.GetSourceCode()); }
-#line 1113 "parser.cc"
+#line 1118 "parser.cc"
     break;
 
   case 21: // literal: "false"
-#line 245 "parser.yy"
+#line 246 "parser.yy"
           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantValueNode>(uint8_t(0)), yylhs.location, builder.GetSourceCode()); }
-#line 1119 "parser.cc"
+#line 1124 "parser.cc"
     break;
 
   case 22: // numeric_literal: "int8"
-#line 249 "parser.yy"
+#line 250 "parser.yy"
      { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int8_t > (); }
-#line 1125 "parser.cc"
+#line 1130 "parser.cc"
     break;
 
   case 23: // numeric_literal: "int16"
-#line 250 "parser.yy"
+#line 251 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int16_t > (); }
-#line 1131 "parser.cc"
+#line 1136 "parser.cc"
     break;
 
   case 24: // numeric_literal: "int32"
-#line 251 "parser.yy"
+#line 252 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int32_t > (); }
-#line 1137 "parser.cc"
+#line 1142 "parser.cc"
     break;
 
   case 25: // numeric_literal: "int64"
-#line 252 "parser.yy"
+#line 253 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < int64_t > (); }
-#line 1143 "parser.cc"
+#line 1148 "parser.cc"
     break;
 
   case 26: // numeric_literal: "uint8"
-#line 253 "parser.yy"
+#line 254 "parser.yy"
      { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint8_t > (); }
-#line 1149 "parser.cc"
+#line 1154 "parser.cc"
     break;
 
   case 27: // numeric_literal: "uint16"
-#line 254 "parser.yy"
+#line 255 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint16_t > (); }
-#line 1155 "parser.cc"
+#line 1160 "parser.cc"
     break;
 
   case 28: // numeric_literal: "uint32"
-#line 255 "parser.yy"
+#line 256 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint32_t > (); }
-#line 1161 "parser.cc"
+#line 1166 "parser.cc"
     break;
 
   case 29: // numeric_literal: "uint64"
-#line 256 "parser.yy"
+#line 257 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < uint64_t > (); }
-#line 1167 "parser.cc"
+#line 1172 "parser.cc"
     break;
 
   case 30: // numeric_literal: "float"
-#line 257 "parser.yy"
+#line 258 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < float > (); }
-#line 1173 "parser.cc"
+#line 1178 "parser.cc"
     break;
 
   case 31: // numeric_literal: "double"
-#line 258 "parser.yy"
+#line 259 "parser.yy"
       { yylhs.value.as < jitfusion::ConstantValueType > () = yystack_[0].value.as < double > (); }
-#line 1179 "parser.cc"
+#line 1184 "parser.cc"
     break;
 
   case 32: // numeric_element: numeric_literal
-#line 262 "parser.yy"
+#line 263 "parser.yy"
                   { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()); }
-#line 1185 "parser.cc"
+#line 1190 "parser.cc"
     break;
 
   case 33: // numeric_element: "-" numeric_element
-#line 263 "parser.yy"
+#line 264 "parser.yy"
                                 { yylhs.value.as < jitfusion::ConstantValueType > () = ApplyNumericSign(yystack_[0].value.as < jitfusion::ConstantValueType > (), true, yylhs.location); }
-#line 1191 "parser.cc"
+#line 1196 "parser.cc"
     break;
 
   case 34: // numeric_element: "+" numeric_element
-#line 264 "parser.yy"
+#line 265 "parser.yy"
                                 { yylhs.value.as < jitfusion::ConstantValueType > () = ApplyNumericSign(yystack_[0].value.as < jitfusion::ConstantValueType > (), false, yylhs.location); }
-#line 1197 "parser.cc"
+#line 1202 "parser.cc"
     break;
 
   case 35: // numeric_element: "(" numeric_element ")"
-#line 265 "parser.yy"
+#line 266 "parser.yy"
                           { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[1].value.as < jitfusion::ConstantValueType > ()); }
-#line 1203 "parser.cc"
+#line 1208 "parser.cc"
     break;
 
   case 36: // list_element: numeric_element
-#line 269 "parser.yy"
+#line 270 "parser.yy"
                   { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()); }
-#line 1209 "parser.cc"
+#line 1214 "parser.cc"
     break;
 
   case 37: // list_element: "string"
-#line 270 "parser.yy"
+#line 271 "parser.yy"
          { yylhs.value.as < jitfusion::ConstantValueType > () = std::move(yystack_[0].value.as < std::string > ()); }
-#line 1215 "parser.cc"
+#line 1220 "parser.cc"
     break;
 
   case 38: // list: "[" list_elements "]"
-#line 274 "parser.yy"
+#line 275 "parser.yy"
                         { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::ConstantListValueNode>(std::move(yystack_[1].value.as < jitfusion::ConstantListValueType > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1221 "parser.cc"
+#line 1226 "parser.cc"
     break;
 
   case 39: // list_elements: list_element
-#line 278 "parser.yy"
+#line 279 "parser.yy"
                {
     yylhs.value.as < jitfusion::ConstantListValueType > () = std::visit([](const auto& value) -> jitfusion::ConstantListValueType {
       return std::vector<std::decay_t<decltype(value)>>{value};
     }, yystack_[0].value.as < jitfusion::ConstantValueType > ());
   }
-#line 1231 "parser.cc"
+#line 1236 "parser.cc"
     break;
 
   case 40: // list_elements: list_elements "," list_element
-#line 283 "parser.yy"
+#line 284 "parser.yy"
                                  {
   if (!AppendListElement(yystack_[2].value.as < jitfusion::ConstantListValueType > (), std::move(yystack_[0].value.as < jitfusion::ConstantValueType > ()))) {
     error(yystack_[0].location, "list elements must have the same type");
@@ -1239,181 +1244,188 @@ namespace athena {
   }
   yylhs.value.as < jitfusion::ConstantListValueType > () = std::move(yystack_[2].value.as < jitfusion::ConstantListValueType > ());
 }
-#line 1243 "parser.cc"
+#line 1248 "parser.cc"
     break;
 
   case 41: // function: infix_function
-#line 293 "parser.yy"
+#line 294 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1249 "parser.cc"
+#line 1254 "parser.cc"
     break;
 
   case 42: // function: named_function
-#line 294 "parser.yy"
+#line 295 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1255 "parser.cc"
+#line 1260 "parser.cc"
     break;
 
   case 43: // infix_function: "-" term
-#line 299 "parser.yy"
+#line 300 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kMinus, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1261 "parser.cc"
+#line 1266 "parser.cc"
     break;
 
   case 44: // infix_function: "not" term
-#line 300 "parser.yy"
+#line 301 "parser.yy"
                        { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kNot, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1267 "parser.cc"
+#line 1272 "parser.cc"
     break;
 
   case 45: // infix_function: "+" term
-#line 301 "parser.yy"
+#line 302 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kPlus, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1273 "parser.cc"
+#line 1278 "parser.cc"
     break;
 
   case 46: // infix_function: "~" term
-#line 302 "parser.yy"
+#line 303 "parser.yy"
                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::UnaryOPNode>(jitfusion::UnaryOPType::kBitwiseNot, std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1279 "parser.cc"
+#line 1284 "parser.cc"
     break;
 
   case 47: // infix_function: term "+" term
-#line 303 "parser.yy"
+#line 304 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kAdd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1285 "parser.cc"
+#line 1290 "parser.cc"
     break;
 
   case 48: // infix_function: term "-" term
-#line 304 "parser.yy"
+#line 305 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kSub, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1291 "parser.cc"
+#line 1296 "parser.cc"
     break;
 
   case 49: // infix_function: term "*" term
-#line 305 "parser.yy"
+#line 306 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kMul, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1297 "parser.cc"
+#line 1302 "parser.cc"
     break;
 
   case 50: // infix_function: term "/" term
-#line 306 "parser.yy"
+#line 307 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kDiv, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1303 "parser.cc"
+#line 1308 "parser.cc"
     break;
 
   case 51: // infix_function: term "%" term
-#line 307 "parser.yy"
+#line 308 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kMod, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1309 "parser.cc"
+#line 1314 "parser.cc"
     break;
 
   case 52: // infix_function: term "&" term
-#line 308 "parser.yy"
+#line 309 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseAnd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1315 "parser.cc"
+#line 1320 "parser.cc"
     break;
 
   case 53: // infix_function: term "|" term
-#line 309 "parser.yy"
+#line 310 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseOr, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1321 "parser.cc"
+#line 1326 "parser.cc"
     break;
 
   case 54: // infix_function: term "^" term
-#line 310 "parser.yy"
+#line 311 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseXor, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1327 "parser.cc"
+#line 1332 "parser.cc"
     break;
 
   case 55: // infix_function: term "==" term
-#line 311 "parser.yy"
+#line 312 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1333 "parser.cc"
+#line 1338 "parser.cc"
     break;
 
   case 56: // infix_function: term "!=" term
-#line 312 "parser.yy"
+#line 313 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kNotEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1339 "parser.cc"
+#line 1344 "parser.cc"
     break;
 
   case 57: // infix_function: term ">" term
-#line 313 "parser.yy"
+#line 314 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLarge, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1345 "parser.cc"
+#line 1350 "parser.cc"
     break;
 
   case 58: // infix_function: term ">=" term
-#line 314 "parser.yy"
+#line 315 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLargeEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1351 "parser.cc"
+#line 1356 "parser.cc"
     break;
 
   case 59: // infix_function: term "<" term
-#line 315 "parser.yy"
+#line 316 "parser.yy"
                 { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLess, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1357 "parser.cc"
+#line 1362 "parser.cc"
     break;
 
   case 60: // infix_function: term "<=" term
-#line 316 "parser.yy"
+#line 317 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kLessEqual, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1363 "parser.cc"
+#line 1368 "parser.cc"
     break;
 
   case 61: // infix_function: term "<<" term
-#line 317 "parser.yy"
+#line 318 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseShiftLeft, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1369 "parser.cc"
+#line 1374 "parser.cc"
     break;
 
   case 62: // infix_function: term ">>" term
-#line 318 "parser.yy"
+#line 319 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kBitwiseShiftRight, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1375 "parser.cc"
+#line 1380 "parser.cc"
     break;
 
-  case 63: // named_function: "if" "(" args ")"
-#line 322 "parser.yy"
-                    { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::IfNode>(std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1381 "parser.cc"
-    break;
-
-  case 64: // named_function: "identifier" "(" args ")"
+  case 63: // named_function: "if" "(" expr "," expr "," expr ")"
 #line 323 "parser.yy"
-                           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1387 "parser.cc"
-    break;
-
-  case 65: // named_function: "identifier" "(" ")"
-#line 324 "parser.yy"
-                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[2].value.as < std::string > ()), std::vector<std::unique_ptr<ExecNode>>{}), yylhs.location, builder.GetSourceCode());}
+                                      {
+    std::vector<std::unique_ptr<jitfusion::ExecNode>> args;
+    args.reserve(3);
+    args.emplace_back(std::move(yystack_[5].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
+    args.emplace_back(std::move(yystack_[3].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
+    args.emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
+    yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::IfNode>(std::move(args)), yylhs.location, builder.GetSourceCode());
+  }
 #line 1393 "parser.cc"
     break;
 
+  case 64: // named_function: "identifier" "(" args ")"
+#line 331 "parser.yy"
+                           { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[3].value.as < std::string > ()), std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
+#line 1399 "parser.cc"
+    break;
+
+  case 65: // named_function: "identifier" "(" ")"
+#line 332 "parser.yy"
+                      { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::FunctionNode>(std::move(yystack_[2].value.as < std::string > ()), std::vector<std::unique_ptr<ExecNode>>{}), yylhs.location, builder.GetSourceCode());}
+#line 1405 "parser.cc"
+    break;
+
   case 66: // named_function: term "in" term
-#line 325 "parser.yy"
+#line 333 "parser.yy"
                  {
     auto node = std::make_unique<jitfusion::FunctionNode>("in", std::vector<std::unique_ptr<jitfusion::ExecNode>>());
     node->AppendArgs(std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     node->AppendArgs(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::move(node), yylhs.location, builder.GetSourceCode());
 }
-#line 1404 "parser.cc"
+#line 1416 "parser.cc"
     break;
 
   case 67: // named_function: "switch" "(" args ")"
-#line 331 "parser.yy"
+#line 339 "parser.yy"
                         { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::SwitchNode>(std::move(yystack_[1].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1410 "parser.cc"
+#line 1422 "parser.cc"
     break;
 
-  case 68: // when_block: "when" expr "{" block "}" when_tail
-#line 335 "parser.yy"
-                                      {
+  case 68: // when_block: conditional_head "{" block "}" when_tail
+#line 343 "parser.yy"
+                                           {
     if (builder.IsExpressionMode()) {
-      error(yystack_[5].location, "when block is not allowed in expression mode");
+      error(yystack_[4].location, "block-level conditionals are not allowed in expression mode");
       YYERROR;
     }
     std::vector<std::unique_ptr<jitfusion::ExecNode>> args;
@@ -1423,90 +1435,102 @@ namespace athena {
     args.insert(args.end(), std::make_move_iterator(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().begin()), std::make_move_iterator(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().end()));
     yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::IfBlockNode>(std::move(args)), yylhs.location, builder.GetSourceCode());
   }
-#line 1427 "parser.cc"
+#line 1439 "parser.cc"
     break;
 
-  case 69: // when_tail: elif_chain
-#line 350 "parser.yy"
+  case 69: // conditional_head: "if" expr
+#line 359 "parser.yy"
+            { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
+#line 1445 "parser.cc"
+    break;
+
+  case 70: // conditional_head: "when" expr
+#line 360 "parser.yy"
+              { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
+#line 1451 "parser.cc"
+    break;
+
+  case 71: // when_tail: elif_chain
+#line 364 "parser.yy"
              { yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[0].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ()); }
-#line 1433 "parser.cc"
+#line 1457 "parser.cc"
     break;
 
-  case 70: // when_tail: elif_chain "else" "{" block "}"
-#line 351 "parser.yy"
+  case 72: // when_tail: elif_chain "else" "{" block "}"
+#line 365 "parser.yy"
                                   {
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[4].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
   }
-#line 1442 "parser.cc"
+#line 1466 "parser.cc"
     break;
 
-  case 71: // elif_chain: %empty
-#line 358 "parser.yy"
+  case 73: // elif_chain: %empty
+#line 372 "parser.yy"
          { yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::vector<std::unique_ptr<jitfusion::ExecNode>>{}; }
-#line 1448 "parser.cc"
+#line 1472 "parser.cc"
     break;
 
-  case 72: // elif_chain: elif_chain "elif" expr "{" block "}"
-#line 359 "parser.yy"
+  case 74: // elif_chain: elif_chain "elif" expr "{" block "}"
+#line 373 "parser.yy"
                                        {
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[5].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[3].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[1].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
   }
-#line 1458 "parser.cc"
+#line 1482 "parser.cc"
     break;
 
-  case 73: // $@1: %empty
-#line 367 "parser.yy"
+  case 75: // $@1: %empty
+#line 381 "parser.yy"
   { builder.EnterBlock(); }
-#line 1464 "parser.cc"
+#line 1488 "parser.cc"
     break;
 
-  case 74: // block: $@1 program
-#line 367 "parser.yy"
+  case 76: // block: $@1 program
+#line 381 "parser.yy"
                                     { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = builder.LeaveBlock(); }
-#line 1470 "parser.cc"
+#line 1494 "parser.cc"
     break;
 
-  case 75: // args: arg
-#line 371 "parser.yy"
+  case 77: // args: arg
+#line 385 "parser.yy"
       {
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::vector<std::unique_ptr<jitfusion::ExecNode>>{};
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
   }
-#line 1479 "parser.cc"
+#line 1503 "parser.cc"
     break;
 
-  case 76: // args: args "," arg
-#line 375 "parser.yy"
+  case 78: // args: args "," arg
+#line 389 "parser.yy"
                {
     yystack_[2].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ().emplace_back(std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()));
     yylhs.value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > () = std::move(yystack_[2].value.as < std::vector<std::unique_ptr<jitfusion::ExecNode>> > ());
   }
-#line 1488 "parser.cc"
+#line 1512 "parser.cc"
     break;
 
-  case 77: // arg: term
-#line 382 "parser.yy"
+  case 79: // arg: term
+#line 396 "parser.yy"
        { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ()); }
-#line 1494 "parser.cc"
+#line 1518 "parser.cc"
     break;
 
-  case 78: // boolean: term "and" term
-#line 386 "parser.yy"
+  case 80: // boolean: term "and" term
+#line 400 "parser.yy"
                   { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kAnd, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1500 "parser.cc"
+#line 1524 "parser.cc"
     break;
 
-  case 79: // boolean: term "or" term
-#line 387 "parser.yy"
+  case 81: // boolean: term "or" term
+#line 401 "parser.yy"
                  { yylhs.value.as < std::unique_ptr<jitfusion::ExecNode> > () = WithLoc(std::make_unique<jitfusion::BinaryOPNode>(jitfusion::BinaryOPType::kOr, std::move(yystack_[2].value.as < std::unique_ptr<jitfusion::ExecNode> > ()), std::move(yystack_[0].value.as < std::unique_ptr<jitfusion::ExecNode> > ())), yylhs.location, builder.GetSourceCode()); }
-#line 1506 "parser.cc"
+#line 1530 "parser.cc"
     break;
 
 
-#line 1510 "parser.cc"
+#line 1534 "parser.cc"
 
             default:
               break;
@@ -1699,8 +1723,8 @@ namespace athena {
   "NEG", "$accept", "program", "statement", "expr", "term", "literal",
   "numeric_literal", "numeric_element", "list_element", "list",
   "list_elements", "function", "infix_function", "named_function",
-  "when_block", "when_tail", "elif_chain", "block", "$@1", "args", "arg",
-  "boolean", YY_NULLPTR
+  "when_block", "conditional_head", "when_tail", "elif_chain", "block",
+  "$@1", "args", "arg", "boolean", YY_NULLPTR
     };
     return yy_sname[yysymbol];
   }
@@ -1969,28 +1993,28 @@ namespace athena {
   }
 
 
-  const signed char Parser::yypact_ninf_ = -41;
+  const signed char Parser::yypact_ninf_ = -85;
 
   const signed char Parser::yytable_ninf_ = -1;
 
   const short
   Parser::yypact_[] =
   {
-     143,   -15,   245,    14,    36,   245,   -41,   -41,   245,   245,
-     245,   245,   256,   -41,   -41,   -41,    60,   -41,   -41,   -41,
-     -41,   -41,   -41,   -41,   -41,   -41,   -41,   -41,    90,   -41,
-      44,   329,   -41,   -41,   -41,   -41,   -41,   -41,   -41,   -41,
-      55,    78,    62,   245,   245,   -41,   -41,   -41,   303,   -41,
-      -1,    -1,    -1,   -41,   -41,   -41,   -41,    21,   194,   245,
-     -41,   -41,   -41,   245,   245,   245,   245,   245,   245,   245,
-     245,   245,   245,   245,   245,   245,   245,   245,   245,   245,
-     245,   245,   245,   -41,   329,   -12,   -41,   -11,   -41,   -41,
-     -41,    79,   256,   -41,   -41,    61,    72,   375,     4,   355,
-     103,   103,   -41,   -41,   -41,   395,   415,   435,    70,    70,
-     149,   149,    96,    96,    96,    96,    80,    85,   143,   -41,
-     245,   -41,   -41,   -41,   -41,   -41,   -41,   -41,   143,   -41,
-     -41,    10,   245,    88,    89,   -41,   -41,   109,   110,   -41,
-     -41
+     158,   -23,   260,   311,    43,   260,   -85,   -85,   260,   260,
+     260,   260,   322,   -85,   -85,   -85,    68,   -85,   -85,   -85,
+     -85,   -85,   -85,   -85,   -85,   -85,   -85,   -85,   105,   -85,
+       0,   395,   -85,   -85,   -85,   -85,   -85,   -85,   -85,    49,
+     -85,    69,    80,    81,   -85,   260,   -85,   260,   -85,   -85,
+     -85,   369,   -85,     3,     3,     3,   -85,   -85,   -85,   -85,
+       4,   209,   260,   -85,   -85,   -85,   260,   260,   260,   260,
+     260,   260,   260,   260,   260,   260,   260,   260,   260,   260,
+     260,   260,   260,   260,   260,   -85,   260,   260,    71,   369,
+     395,   -11,   -85,   -85,   -85,   -85,    83,   322,   -85,   -85,
+      -7,    66,   461,   441,   421,    65,    65,   -85,   -85,   -85,
+     481,    -1,   501,    19,    19,   164,   164,    75,    75,    75,
+      75,    72,   158,    73,   260,   -85,   260,   -85,   -85,   -85,
+     -85,   -85,   158,   -85,    79,   -85,   -85,    88,   260,   260,
+      77,    97,    86,   -85,   -85,   -85,    87,    89,   -85,   -85
   };
 
   const signed char
@@ -1999,138 +2023,152 @@ namespace athena {
        0,     0,     0,     0,     0,     0,    20,    21,     0,     0,
        0,     0,     0,    14,    15,    16,    13,    22,    23,    24,
       25,    26,    27,    28,    29,    30,    31,    18,     0,     2,
-       0,     8,     9,    17,    19,    10,    41,    42,     7,    11,
-       0,    13,     0,     0,     0,    44,    43,    45,     0,    46,
-       0,     0,     0,    37,    32,    36,    39,     0,     0,     0,
-       1,     3,     6,     0,     0,     0,     0,     0,     0,     0,
+       0,     8,     9,    17,    19,    10,    41,    42,     7,     0,
+      11,     0,     0,    13,    70,     0,    69,     0,    44,    43,
+      45,     0,    46,     0,     0,     0,    37,    32,    36,    39,
+       0,     0,     0,     1,     3,     6,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,    73,    77,     0,    75,     0,    12,    33,
-      34,     0,     0,    38,    65,     0,     0,    66,    78,    79,
-      48,    47,    49,    50,    51,    53,    54,    52,    61,    62,
-      55,    56,    59,    60,    57,    58,     0,     0,     0,    63,
-       0,    67,    35,    40,    64,     4,     5,    71,    74,    76,
-      68,    69,     0,     0,     0,    73,    73,     0,     0,    70,
-      72
+       0,     0,     0,     0,     0,    75,     0,     0,     0,     8,
+      79,     0,    77,    12,    33,    34,     0,     0,    38,    65,
+       0,     0,    66,    80,    81,    48,    47,    49,    50,    51,
+      53,    54,    52,    61,    62,    55,    56,    59,    60,    57,
+      58,     0,     0,     0,     0,    67,     0,    35,    40,    64,
+       4,    73,    76,     5,     0,    78,    68,    71,     0,     0,
+       0,     0,     0,    75,    63,    75,     0,     0,    72,    74
   };
 
   const signed char
   Parser::yypgoto_[] =
   {
-     -41,     1,   -26,    -2,    -4,   -41,    -9,   -40,    37,   -41,
-     -41,   -41,   -41,   -41,   -41,   -41,   -41,   -28,   -41,    34,
-      32,   -41
+     -85,     6,   -25,    -2,    -3,   -85,    -8,   -43,    29,   -85,
+     -85,   -85,   -85,   -85,   -85,   -85,   -85,   -85,   -84,   -85,
+      70,     7,   -85
   };
 
   const unsigned char
   Parser::yydefgoto_[] =
   {
-       0,    28,    29,    30,    31,    32,    33,    55,    56,    34,
-      57,    35,    36,    37,    38,   130,   131,   117,   118,    85,
-      86,    39
+       0,    28,    29,    30,    31,    32,    33,    58,    59,    34,
+      60,    35,    36,    37,    38,    39,   136,   137,   121,   122,
+      91,    92,    40
   };
 
   const unsigned char
   Parser::yytable_[] =
   {
-      42,    45,    61,    54,    46,    47,    48,    49,   119,   121,
-      89,    90,    91,    63,    50,    51,   132,   133,    52,    66,
-      67,    68,    69,   120,   120,    70,    71,    72,    73,    40,
-      74,    75,    76,    43,    77,    78,    79,    80,    81,    84,
-      84,    54,    54,    54,    17,    18,    19,    20,    21,    22,
-      23,    24,    25,    26,    84,    44,    92,    96,    93,    97,
-      98,    99,   100,   101,   102,   103,   104,   105,   106,   107,
-     108,   109,   110,   111,   112,   113,   114,   115,    87,    58,
-     116,   124,    62,    54,    82,    66,    67,    68,    69,    59,
-      60,    70,    95,     1,     2,     3,   120,    58,     4,   122,
-       5,    83,    61,     6,     7,     8,     9,   137,   138,    10,
-     125,    66,    67,    68,    69,    11,    84,    70,   126,   128,
-      68,    69,    74,    75,    70,   127,    12,   135,   136,   123,
-     134,    13,    14,    15,    16,    17,    18,    19,    20,    21,
-      22,    23,    24,    25,    26,    27,     1,     2,     3,   139,
-     140,     4,   129,     5,     0,     0,     6,     7,     8,     9,
-       0,     0,    10,     0,    66,    67,    68,    69,    11,     0,
-      70,     0,     0,     0,     0,    74,    75,     0,     0,    12,
-      78,    79,    80,    81,    13,    14,    15,    16,    17,    18,
-      19,    20,    21,    22,    23,    24,    25,    26,    27,     3,
-       0,     0,     4,     0,     5,     0,     0,     6,     7,     8,
-       9,     0,     0,    10,    94,     0,     0,     0,     0,    11,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-      12,     0,     0,     0,     0,    13,    14,    15,    41,    17,
-      18,    19,    20,    21,    22,    23,    24,    25,    26,    27,
-       3,     0,     0,     4,     0,     5,     0,     0,     6,     7,
-       8,     9,     0,     0,    10,     0,     0,     0,     0,     0,
-      11,    50,    51,     0,     0,    52,     0,     0,     0,     0,
-       0,    12,     0,     0,     0,     0,    13,    14,    15,    41,
+      44,    46,    48,    64,    57,    49,    50,    51,    52,   125,
+      94,    95,    96,   129,    69,    70,    71,    72,    53,    54,
+      73,    41,    55,    76,   126,    77,    78,    79,   126,    80,
+      81,    82,    83,    84,    69,    70,    71,    72,    65,    97,
+      73,    98,    89,    88,    90,    57,    57,    57,    17,    18,
+      19,    20,    21,    22,    23,    24,    25,    26,    90,   146,
+     101,   147,    47,   102,   103,   104,   105,   106,   107,   108,
+     109,   110,   111,   112,   113,   114,   115,   116,   117,   118,
+     119,   120,    71,    72,   123,    88,    73,    61,    85,    57,
+      69,    70,    71,    72,   139,   140,    73,    62,    86,    87,
+      61,    77,    78,   127,   130,    63,   124,    64,     1,     2,
+       3,   133,   131,     4,   138,     5,   143,   144,     6,     7,
+       8,     9,   134,    90,    10,   145,   128,   148,   132,   149,
+      11,   100,     0,   135,     0,     0,   141,   142,     0,     0,
+       0,    12,     0,     0,     0,     0,    13,    14,    15,    16,
       17,    18,    19,    20,    21,    22,    23,    24,    25,    26,
-      27,    17,    18,    19,    20,    21,    22,    23,    24,    25,
-      26,    53,    63,     0,    64,    65,     0,     0,    66,    67,
-      68,    69,     0,    88,    70,    71,    72,    73,     0,    74,
-      75,    76,     0,    77,    78,    79,    80,    81,    63,     0,
-      64,    65,     0,     0,    66,    67,    68,    69,     0,     0,
-      70,    71,    72,    73,     0,    74,    75,    76,     0,    77,
-      78,    79,    80,    81,    63,     0,    64,     0,     0,     0,
-      66,    67,    68,    69,     0,     0,    70,    71,    72,    73,
-       0,    74,    75,    76,     0,    77,    78,    79,    80,    81,
-      66,    67,    68,    69,     0,     0,    70,    71,    72,    73,
-       0,    74,    75,    76,     0,    77,    78,    79,    80,    81,
-      66,    67,    68,    69,     0,     0,    70,     0,    72,    73,
-       0,    74,    75,    76,     0,    77,    78,    79,    80,    81,
-      66,    67,    68,    69,     0,     0,    70,     0,     0,    73,
-       0,    74,    75,    76,     0,    77,    78,    79,    80,    81,
-      66,    67,    68,    69,     0,     0,    70,     0,     0,     0,
-       0,    74,    75,    76,     0,    77,    78,    79,    80,    81
+      27,     1,     2,     3,     0,     0,     4,     0,     5,     0,
+       0,     6,     7,     8,     9,     0,     0,    10,     0,    69,
+      70,    71,    72,    11,     0,    73,     0,     0,     0,     0,
+      77,    78,     0,     0,    12,    81,    82,    83,    84,    13,
+      14,    15,    16,    17,    18,    19,    20,    21,    22,    23,
+      24,    25,    26,    27,    42,     0,     0,     4,     0,     5,
+       0,     0,     6,     7,     8,     9,     0,     0,    10,    99,
+       0,     0,     0,     0,    11,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,    12,     0,     0,     0,     0,
+      13,    14,    15,    43,    17,    18,    19,    20,    21,    22,
+      23,    24,    25,    26,    27,    42,     0,     0,     4,     0,
+       5,     0,     0,     6,     7,     8,     9,     0,     0,    10,
+       0,     0,     0,     0,     0,    11,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,    12,     0,     0,     0,
+       0,    13,    14,    15,    43,    17,    18,    19,    20,    21,
+      22,    23,    24,    25,    26,    27,    42,     0,     0,     4,
+       0,     5,     0,     0,     6,     7,     8,     9,     0,     0,
+      45,     0,     0,     0,     0,     0,    11,    53,    54,     0,
+       0,    55,     0,     0,     0,     0,     0,    12,     0,     0,
+       0,     0,    13,    14,    15,    43,    17,    18,    19,    20,
+      21,    22,    23,    24,    25,    26,    27,    17,    18,    19,
+      20,    21,    22,    23,    24,    25,    26,    56,    66,     0,
+      67,    68,     0,     0,    69,    70,    71,    72,     0,    93,
+      73,    74,    75,    76,     0,    77,    78,    79,     0,    80,
+      81,    82,    83,    84,    66,     0,    67,    68,     0,     0,
+      69,    70,    71,    72,     0,     0,    73,    74,    75,    76,
+       0,    77,    78,    79,     0,    80,    81,    82,    83,    84,
+      66,     0,    67,     0,     0,     0,    69,    70,    71,    72,
+       0,     0,    73,    74,    75,    76,     0,    77,    78,    79,
+      66,    80,    81,    82,    83,    84,    69,    70,    71,    72,
+       0,     0,    73,    74,    75,    76,     0,    77,    78,    79,
+       0,    80,    81,    82,    83,    84,    69,    70,    71,    72,
+       0,     0,    73,    74,    75,    76,     0,    77,    78,    79,
+       0,    80,    81,    82,    83,    84,    69,    70,    71,    72,
+       0,     0,    73,     0,    75,    76,     0,    77,    78,    79,
+       0,    80,    81,    82,    83,    84,    69,    70,    71,    72,
+       0,     0,    73,     0,     0,     0,     0,    77,    78,    79,
+       0,    80,    81,    82,    83,    84
   };
 
   const short
   Parser::yycheck_[] =
   {
-       2,     5,    28,    12,     8,     9,    10,    11,    20,    20,
-      50,    51,    52,     9,    15,    16,     6,     7,    19,    15,
-      16,    17,    18,    35,    35,    21,    22,    23,    24,    44,
-      26,    27,    28,    19,    30,    31,    32,    33,    34,    43,
-      44,    50,    51,    52,    45,    46,    47,    48,    49,    50,
-      51,    52,    53,    54,    58,    19,    35,    59,    37,    63,
-      64,    65,    66,    67,    68,    69,    70,    71,    72,    73,
-      74,    75,    76,    77,    78,    79,    80,    81,    44,    19,
-      82,    20,    38,    92,    29,    15,    16,    17,    18,    29,
-       0,    21,    58,     3,     4,     5,    35,    19,     8,    20,
-      10,    39,   128,    13,    14,    15,    16,   135,   136,    19,
-      38,    15,    16,    17,    18,    25,   120,    21,    38,   118,
-      17,    18,    26,    27,    21,    40,    36,    39,    39,    92,
-     132,    41,    42,    43,    44,    45,    46,    47,    48,    49,
-      50,    51,    52,    53,    54,    55,     3,     4,     5,    40,
-      40,     8,   120,    10,    -1,    -1,    13,    14,    15,    16,
-      -1,    -1,    19,    -1,    15,    16,    17,    18,    25,    -1,
-      21,    -1,    -1,    -1,    -1,    26,    27,    -1,    -1,    36,
-      31,    32,    33,    34,    41,    42,    43,    44,    45,    46,
-      47,    48,    49,    50,    51,    52,    53,    54,    55,     5,
-      -1,    -1,     8,    -1,    10,    -1,    -1,    13,    14,    15,
-      16,    -1,    -1,    19,    20,    -1,    -1,    -1,    -1,    25,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      36,    -1,    -1,    -1,    -1,    41,    42,    43,    44,    45,
-      46,    47,    48,    49,    50,    51,    52,    53,    54,    55,
-       5,    -1,    -1,     8,    -1,    10,    -1,    -1,    13,    14,
-      15,    16,    -1,    -1,    19,    -1,    -1,    -1,    -1,    -1,
-      25,    15,    16,    -1,    -1,    19,    -1,    -1,    -1,    -1,
+       2,     3,     5,    28,    12,     8,     9,    10,    11,    20,
+      53,    54,    55,    20,    15,    16,    17,    18,    15,    16,
+      21,    44,    19,    24,    35,    26,    27,    28,    35,    30,
+      31,    32,    33,    34,    15,    16,    17,    18,    38,    35,
+      21,    37,    45,    45,    47,    53,    54,    55,    45,    46,
+      47,    48,    49,    50,    51,    52,    53,    54,    61,   143,
+      62,   145,    19,    66,    67,    68,    69,    70,    71,    72,
+      73,    74,    75,    76,    77,    78,    79,    80,    81,    82,
+      83,    84,    17,    18,    86,    87,    21,    19,    39,    97,
+      15,    16,    17,    18,     6,     7,    21,    29,    29,    19,
+      19,    26,    27,    20,    38,     0,    35,   132,     3,     4,
+       5,    38,    40,     8,    35,    10,    39,    20,    13,    14,
+      15,    16,   124,   126,    19,    39,    97,    40,   122,    40,
+      25,    61,    -1,   126,    -1,    -1,   138,   139,    -1,    -1,
       -1,    36,    -1,    -1,    -1,    -1,    41,    42,    43,    44,
       45,    46,    47,    48,    49,    50,    51,    52,    53,    54,
-      55,    45,    46,    47,    48,    49,    50,    51,    52,    53,
-      54,    55,     9,    -1,    11,    12,    -1,    -1,    15,    16,
-      17,    18,    -1,    20,    21,    22,    23,    24,    -1,    26,
-      27,    28,    -1,    30,    31,    32,    33,    34,     9,    -1,
-      11,    12,    -1,    -1,    15,    16,    17,    18,    -1,    -1,
+      55,     3,     4,     5,    -1,    -1,     8,    -1,    10,    -1,
+      -1,    13,    14,    15,    16,    -1,    -1,    19,    -1,    15,
+      16,    17,    18,    25,    -1,    21,    -1,    -1,    -1,    -1,
+      26,    27,    -1,    -1,    36,    31,    32,    33,    34,    41,
+      42,    43,    44,    45,    46,    47,    48,    49,    50,    51,
+      52,    53,    54,    55,     5,    -1,    -1,     8,    -1,    10,
+      -1,    -1,    13,    14,    15,    16,    -1,    -1,    19,    20,
+      -1,    -1,    -1,    -1,    25,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    36,    -1,    -1,    -1,    -1,
+      41,    42,    43,    44,    45,    46,    47,    48,    49,    50,
+      51,    52,    53,    54,    55,     5,    -1,    -1,     8,    -1,
+      10,    -1,    -1,    13,    14,    15,    16,    -1,    -1,    19,
+      -1,    -1,    -1,    -1,    -1,    25,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    36,    -1,    -1,    -1,
+      -1,    41,    42,    43,    44,    45,    46,    47,    48,    49,
+      50,    51,    52,    53,    54,    55,     5,    -1,    -1,     8,
+      -1,    10,    -1,    -1,    13,    14,    15,    16,    -1,    -1,
+      19,    -1,    -1,    -1,    -1,    -1,    25,    15,    16,    -1,
+      -1,    19,    -1,    -1,    -1,    -1,    -1,    36,    -1,    -1,
+      -1,    -1,    41,    42,    43,    44,    45,    46,    47,    48,
+      49,    50,    51,    52,    53,    54,    55,    45,    46,    47,
+      48,    49,    50,    51,    52,    53,    54,    55,     9,    -1,
+      11,    12,    -1,    -1,    15,    16,    17,    18,    -1,    20,
       21,    22,    23,    24,    -1,    26,    27,    28,    -1,    30,
-      31,    32,    33,    34,     9,    -1,    11,    -1,    -1,    -1,
+      31,    32,    33,    34,     9,    -1,    11,    12,    -1,    -1,
       15,    16,    17,    18,    -1,    -1,    21,    22,    23,    24,
       -1,    26,    27,    28,    -1,    30,    31,    32,    33,    34,
-      15,    16,    17,    18,    -1,    -1,    21,    22,    23,    24,
-      -1,    26,    27,    28,    -1,    30,    31,    32,    33,    34,
-      15,    16,    17,    18,    -1,    -1,    21,    -1,    23,    24,
-      -1,    26,    27,    28,    -1,    30,    31,    32,    33,    34,
-      15,    16,    17,    18,    -1,    -1,    21,    -1,    -1,    24,
-      -1,    26,    27,    28,    -1,    30,    31,    32,    33,    34,
-      15,    16,    17,    18,    -1,    -1,    21,    -1,    -1,    -1,
-      -1,    26,    27,    28,    -1,    30,    31,    32,    33,    34
+       9,    -1,    11,    -1,    -1,    -1,    15,    16,    17,    18,
+      -1,    -1,    21,    22,    23,    24,    -1,    26,    27,    28,
+       9,    30,    31,    32,    33,    34,    15,    16,    17,    18,
+      -1,    -1,    21,    22,    23,    24,    -1,    26,    27,    28,
+      -1,    30,    31,    32,    33,    34,    15,    16,    17,    18,
+      -1,    -1,    21,    22,    23,    24,    -1,    26,    27,    28,
+      -1,    30,    31,    32,    33,    34,    15,    16,    17,    18,
+      -1,    -1,    21,    -1,    23,    24,    -1,    26,    27,    28,
+      -1,    30,    31,    32,    33,    34,    15,    16,    17,    18,
+      -1,    -1,    21,    -1,    -1,    -1,    -1,    26,    27,    28,
+      -1,    30,    31,    32,    33,    34
   };
 
   const signed char
@@ -2139,18 +2177,18 @@ namespace athena {
        0,     3,     4,     5,     8,    10,    13,    14,    15,    16,
       19,    25,    36,    41,    42,    43,    44,    45,    46,    47,
       48,    49,    50,    51,    52,    53,    54,    55,    58,    59,
-      60,    61,    62,    63,    66,    68,    69,    70,    71,    78,
-      44,    44,    60,    19,    19,    61,    61,    61,    61,    61,
-      15,    16,    19,    55,    63,    64,    65,    67,    19,    29,
-       0,    59,    38,     9,    11,    12,    15,    16,    17,    18,
-      21,    22,    23,    24,    26,    27,    28,    30,    31,    32,
-      33,    34,    29,    39,    61,    76,    77,    76,    20,    64,
-      64,    64,    35,    37,    20,    76,    60,    61,    61,    61,
+      60,    61,    62,    63,    66,    68,    69,    70,    71,    72,
+      79,    44,     5,    44,    60,    19,    60,    19,    61,    61,
+      61,    61,    61,    15,    16,    19,    55,    63,    64,    65,
+      67,    19,    29,     0,    59,    38,     9,    11,    12,    15,
+      16,    17,    18,    21,    22,    23,    24,    26,    27,    28,
+      30,    31,    32,    33,    34,    39,    29,    19,    60,    61,
+      61,    77,    78,    20,    64,    64,    64,    35,    37,    20,
+      77,    60,    61,    61,    61,    61,    61,    61,    61,    61,
       61,    61,    61,    61,    61,    61,    61,    61,    61,    61,
-      61,    61,    61,    61,    61,    61,    60,    74,    75,    20,
-      35,    20,    20,    65,    20,    38,    38,    40,    58,    77,
-      72,    73,     6,     7,    60,    39,    39,    74,    74,    40,
-      40
+      61,    75,    76,    60,    35,    20,    35,    20,    65,    20,
+      38,    40,    58,    38,    60,    78,    73,    74,    35,     6,
+       7,    60,    60,    39,    20,    39,    75,    75,    40,    40
   };
 
   const signed char
@@ -2163,7 +2201,8 @@ namespace athena {
       67,    68,    68,    69,    69,    69,    69,    69,    69,    69,
       69,    69,    69,    69,    69,    69,    69,    69,    69,    69,
       69,    69,    69,    70,    70,    70,    70,    70,    71,    72,
-      72,    73,    73,    75,    74,    76,    76,    77,    78,    78
+      72,    73,    73,    74,    74,    76,    75,    77,    77,    78,
+      79,    79
   };
 
   const signed char
@@ -2175,8 +2214,9 @@ namespace athena {
        1,     1,     1,     2,     2,     3,     1,     1,     3,     1,
        3,     1,     1,     2,     2,     2,     2,     3,     3,     3,
        3,     3,     3,     3,     3,     3,     3,     3,     3,     3,
-       3,     3,     3,     4,     4,     3,     3,     4,     6,     1,
-       5,     0,     6,     0,     2,     1,     3,     1,     3,     3
+       3,     3,     3,     8,     4,     3,     3,     4,     5,     2,
+       2,     1,     5,     0,     6,     0,     2,     1,     3,     1,
+       3,     3
   };
 
 
@@ -2186,14 +2226,15 @@ namespace athena {
   const short
   Parser::yyrline_[] =
   {
-       0,   204,   204,   208,   214,   215,   216,   217,   219,   223,
-     224,   225,   226,   227,   235,   236,   237,   241,   242,   243,
-     244,   245,   249,   250,   251,   252,   253,   254,   255,   256,
-     257,   258,   262,   263,   264,   265,   269,   270,   274,   278,
-     283,   293,   294,   299,   300,   301,   302,   303,   304,   305,
-     306,   307,   308,   309,   310,   311,   312,   313,   314,   315,
-     316,   317,   318,   322,   323,   324,   325,   331,   335,   350,
-     351,   358,   359,   367,   367,   371,   375,   382,   386,   387
+       0,   205,   205,   209,   215,   216,   217,   218,   220,   224,
+     225,   226,   227,   228,   236,   237,   238,   242,   243,   244,
+     245,   246,   250,   251,   252,   253,   254,   255,   256,   257,
+     258,   259,   263,   264,   265,   266,   270,   271,   275,   279,
+     284,   294,   295,   300,   301,   302,   303,   304,   305,   306,
+     307,   308,   309,   310,   311,   312,   313,   314,   315,   316,
+     317,   318,   319,   323,   331,   332,   333,   339,   343,   359,
+     360,   364,   365,   372,   373,   381,   381,   385,   389,   396,
+     400,   401
   };
 
   void
@@ -2226,9 +2267,9 @@ namespace athena {
 
 #line 10 "parser.yy"
 } // athena
-#line 2230 "parser.cc"
+#line 2271 "parser.cc"
 
-#line 389 "parser.yy"
+#line 403 "parser.yy"
 
 
 void athena::Parser::error(const location_type &l, const std::string &m) {

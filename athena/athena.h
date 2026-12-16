@@ -57,8 +57,8 @@ using jitfusion::ValueType;
 
 // AthenaExpression compiles and runs a DSL statement sequence. Variables
 // are bound in statement order, and the final statement's value is returned
-// through RetType. The final statement must be non-void; when blocks remain
-// pipeline-only.
+// through RetType. The final statement must be non-void; conditional blocks
+// remain pipeline-only. Expression-level if() works in both modes.
 //
 // For multi-statement programs that write data through custom store
 // functions (the pipeline form), use AthenaPipeline below.

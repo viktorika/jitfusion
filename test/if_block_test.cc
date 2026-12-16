@@ -6,7 +6,6 @@
  */
 #include <cstdint>
 #include <memory>
-#include <variant>
 #include <vector>
 #include "exec_engine.h"
 #include "exec_node.h"
@@ -67,7 +66,7 @@ std::unique_ptr<FunctionRegistry> MakeRegistry() {
 
 }  // namespace
 
-TEST(IfBlockTest, WhenElseModifyAndStore) {
+TEST(IfBlockTest, IfElseModifyAndStore) {
   auto func_registry = MakeRegistry();
 
   auto load_a = MakeLoadF32(0);
@@ -110,11 +109,11 @@ TEST(IfBlockTest, WhenElseModifyAndStore) {
   }
 }
 
-TEST(IfBlockTest, WhenElifElseModifyAndStore) {
+TEST(IfBlockTest, IfElifElseModifyAndStore) {
   auto func_registry = MakeRegistry();
 
   auto load_a = MakeLoadF32(0);
-  auto init_result = MakeConstF32(0.0f);
+  auto init_result = MakeConstF32(0.0F);
 
   auto cond1 = MakeBinaryOP(BinaryOPType::kLarge, MakeRef("a"), MakeConstF32(100.0F));
   auto body1 = std::unique_ptr<ExecNode>(new NoOPNode(std::vector<std::unique_ptr<ExecNode>>{}));
@@ -168,7 +167,7 @@ TEST(IfBlockTest, WhenElifElseModifyAndStore) {
   }
 }
 
-TEST(IfBlockTest, WhenWithoutElsePartialModify) {
+TEST(IfBlockTest, IfWithoutElsePartialModify) {
   auto func_registry = MakeRegistry();
 
   auto load_a = MakeLoadF32(0);
@@ -268,7 +267,7 @@ TEST(IfBlockTest, MultipleVarsModifyAndStore) {
   }
 }
 
-TEST(IfBlockTest, StoreInsideWhenBlock) {
+TEST(IfBlockTest, StoreInsideIfBlock) {
   auto func_registry = MakeRegistry();
 
   auto load_a = MakeLoadF32(0);

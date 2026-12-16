@@ -143,8 +143,8 @@ TEST_F(ExpressionSequenceTest, RejectsVoidFinalStatementWithSourceLocation) {
   EXPECT_NE(status.ToString().find("line 2, column 1"), std::string::npos) << status.ToString();
 }
 
-TEST_F(ExpressionSequenceTest, RejectsEmptyAndWhenPrograms) {
-  for (const char* code : {"", "// comment only\n", "a = 1; when true { a = 2; } a;"}) {
+TEST_F(ExpressionSequenceTest, RejectsEmptyAndIfPrograms) {
+  for (const char* code : {"", "// comment only\n", "a = 1; if true { a = 2; } a;"}) {
     SCOPED_TRACE(code);
     athena::AthenaExpression expression;
     EXPECT_FALSE(expression.Compile(code, registry_).ok());

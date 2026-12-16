@@ -300,13 +300,15 @@ TEST(DiagnosticTest, UnaryMinusOnStringProducesSourceContext) {
 TEST(DiagnosticTest, IfWrongArityProducesSourceContext) {
   AthenaExpression athena;
   auto reg = MakeRegistry();
-  std::string code = "r = if(1, 2);";
-  auto st = athena.Compile(code, reg);
-  ASSERT_FALSE(st.ok());
-  const std::string msg = st.ToString();
-  EXPECT_NE(msg.find("if expects exactly 3 arguments"), std::string::npos) << msg;
-  EXPECT_NE(msg.find("line 1"), std::string::npos) << msg;
-  EXPECT_NE(msg.find("r = if(1, 2);"), std::string::npos) << msg;
+  for (const auto* code : {"r = if();", "r = if(1);", "r = if(1, 2);", "r = if(1, 2, 3, 4);"}) {
+    SCOPED_TRACE(code);
+    const auto st = athena.Compile(code, reg);
+    ASSERT_FALSE(st.ok());
+    const std::string msg = st.ToString();
+    EXPECT_NE(msg.find("syntax error"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("line 1"), std::string::npos) << msg;
+    EXPECT_NE(msg.find(code), std::string::npos) << msg;
+  }
 }
 
 TEST(DiagnosticTest, IfConditionNotNumericProducesSourceContext) {
@@ -601,7 +603,7 @@ TEST(DiagnosticTest, IfBlockConditionNotNumericProducesSourceContext) {
   AthenaPipeline athena;
   auto reg = MakeRegistryWithLoadStore();
   std::string code = R"(r = 0.0f32;
-when "hello" {
+if "hello" {
   r = 1.0f32;
 }
 store(output, 0, r);
@@ -613,14 +615,14 @@ store(output, 0, r);
   EXPECT_NE(msg.find("if block condition must be a numeric type"), std::string::npos) << msg;
   EXPECT_NE(msg.find("string"), std::string::npos) << msg;
   EXPECT_NE(msg.find("line 2"), std::string::npos) << msg;
-  EXPECT_NE(msg.find(R"(when "hello" {)"), std::string::npos) << msg;
+  EXPECT_NE(msg.find(R"(if "hello" {)"), std::string::npos) << msg;
 }
 
 TEST(DiagnosticTest, IfBlockVariableTypeMismatchProducesSourceContext) {
   AthenaPipeline athena;
   auto reg = MakeRegistryWithLoadStore();
   std::string code = R"(r = 0.0f32;
-when r > 0.0f32 {
+if r > 0.0f32 {
   r = 42;
 }
 store(output, 0, r);

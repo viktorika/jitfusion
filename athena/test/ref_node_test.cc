@@ -459,7 +459,7 @@ TEST(RefNodeTest, BuilderClearsScopesAfterUndefinedVariable) {
     SCOPED_TRACE(expression_mode);
     athena::ProgramAstBuilder builder;
     std::unique_ptr<jitfusion::ExecNode> result;
-    const std::string invalid_code = "outer = 1;\nwhen true {\n  missing;\n}";
+    const std::string invalid_code = "outer = 1;\nif true {\n  missing;\n}";
     auto status = builder.BuildPipeline(invalid_code, &result);
     ASSERT_FALSE(status.ok());
     EXPECT_NE(status.ToString().find("variable 'missing' is not defined"), std::string::npos) << status.ToString();

@@ -22,7 +22,7 @@ using athena::ValueType;
 using test::LoadF32;
 using test::StoreF32;
 
-TEST(WhenTest, IfElseModifyMultipleVars) {
+TEST(AthenaIfBlockTest, IfElseModifyMultipleVars) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -40,7 +40,7 @@ TEST(WhenTest, IfElseModifyMultipleVars) {
   b = load(entry_arg, 1);
   result1 = 0f32;
   result2 = 0f32;
-  when a > 0 {
+  if a > 0 {
     result1 = a + b;
     result2 = a * b;
   } else {
@@ -71,7 +71,7 @@ TEST(WhenTest, IfElseModifyMultipleVars) {
   }
 }
 
-TEST(WhenTest, IfWithoutElse) {
+TEST(AthenaIfBlockTest, IfWithoutElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -87,7 +87,7 @@ TEST(WhenTest, IfWithoutElse) {
   std::string code = R"(
   a = load(entry_arg, 0);
   result = 99f32;
-  when a > 10 {
+  if a > 10 {
     result = a * 2;
   }
   store(output, 0, result);
@@ -111,7 +111,7 @@ TEST(WhenTest, IfWithoutElse) {
   }
 }
 
-TEST(WhenTest, CompoundConditionsWithoutElseModifyOuterVars) {
+TEST(AthenaIfBlockTest, CompoundConditionsWithoutElseModifyOuterVars) {
   std::unique_ptr<FunctionRegistry> func_registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
   ASSERT_TRUE(
@@ -130,12 +130,12 @@ TEST(WhenTest, CompoundConditionsWithoutElseModifyOuterVars) {
     std::vector<std::array<float, 4>> paths;
   };
   const std::vector<TestCase> cases = {
-      {"when a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
-      {"when a > 0 or b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, -1, 7, 11}, {-1, 1, 7, 11}, {-1, -1, 99, 100}}},
-      {"when if(a > 0, b > 0, false) { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
-      {"when a > 100 { r1 = 3f32; } elif a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }",
+      {"if a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+      {"if a > 0 or b > 0 { r1 = 7f32; r2 = 11f32; }", {{1, -1, 7, 11}, {-1, 1, 7, 11}, {-1, -1, 99, 100}}},
+      {"if if(a > 0, b > 0, false) { r1 = 7f32; r2 = 11f32; }", {{1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
+      {"if a > 100 { r1 = 3f32; } elif a > 0 and b > 0 { r1 = 7f32; r2 = 11f32; }",
        {{101, -1, 3, 100}, {1, 1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
-      {"when (a > 0 and b > 0) or if(a < -10, true, false) { r1 = 7f32; r2 = 11f32; }",
+      {"if (a > 0 and b > 0) or if(a < -10, true, false) { r1 = 7f32; r2 = 11f32; }",
        {{1, 1, 7, 11}, {-11, -1, 7, 11}, {1, -1, 99, 100}, {-1, 1, 99, 100}}},
   };
 
@@ -166,7 +166,7 @@ TEST(WhenTest, CompoundConditionsWithoutElseModifyOuterVars) {
   }
 }
 
-TEST(WhenTest, IfElifElse) {
+TEST(AthenaIfBlockTest, IfElifElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -182,7 +182,7 @@ TEST(WhenTest, IfElifElse) {
   std::string code = R"(
   a = load(entry_arg, 0);
   result = 0f32;
-  when a > 100 {
+  if a > 100 {
     result = 3f32;
   } elif a > 10 {
     result = 2f32;
@@ -217,7 +217,7 @@ TEST(WhenTest, IfElifElse) {
   }
 }
 
-TEST(WhenTest, PartialModify) {
+TEST(AthenaIfBlockTest, PartialModify) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -234,7 +234,7 @@ TEST(WhenTest, PartialModify) {
   a = load(entry_arg, 0);
   r1 = 0f32;
   r2 = 100f32;
-  when a > 0 {
+  if a > 0 {
     r1 = a + 1;
     r2 = a + 2;
   } else {
@@ -264,7 +264,7 @@ TEST(WhenTest, PartialModify) {
   }
 }
 
-TEST(WhenTest, StoreInsideWhenElse) {
+TEST(AthenaIfBlockTest, StoreInsideIfElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -279,7 +279,7 @@ TEST(WhenTest, StoreInsideWhenElse) {
 
   std::string code = R"(
   a = load(entry_arg, 0);
-  when a > 0 {
+  if a > 0 {
     store(output, 0, a * 2.0f32);
   } else {
     store(output, 0, a * -1.0f32);
@@ -304,7 +304,7 @@ TEST(WhenTest, StoreInsideWhenElse) {
   }
 }
 
-TEST(WhenTest, StoreInsideWhenElifElse) {
+TEST(AthenaIfBlockTest, StoreInsideIfElifElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -319,7 +319,7 @@ TEST(WhenTest, StoreInsideWhenElifElse) {
 
   std::string code = R"(
   a = load(entry_arg, 0);
-  when a > 100 {
+  if a > 100 {
     store(output, 0, 3.0f32);
   } elif a > 10 {
     store(output, 0, 2.0f32);
@@ -353,7 +353,7 @@ TEST(WhenTest, StoreInsideWhenElifElse) {
   }
 }
 
-TEST(WhenTest, MixedModifyAndStoreInWhen) {
+TEST(AthenaIfBlockTest, MixedModifyAndStoreInIf) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -370,7 +370,7 @@ TEST(WhenTest, MixedModifyAndStoreInWhen) {
   a = load(entry_arg, 0);
   b = load(entry_arg, 1);
   result = 0f32;
-  when a > 0 {
+  if a > 0 {
     result = a + b;
     store(output, 1, a * b);
   } else {
@@ -400,7 +400,7 @@ TEST(WhenTest, MixedModifyAndStoreInWhen) {
   }
 }
 
-TEST(WhenTest, StoreToMultipleOutputsInElifChain) {
+TEST(AthenaIfBlockTest, StoreToMultipleOutputsInElifChain) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -415,7 +415,7 @@ TEST(WhenTest, StoreToMultipleOutputsInElifChain) {
 
   std::string code = R"(
   a = load(entry_arg, 0);
-  when a > 100 {
+  if a > 100 {
     store(output, 0, a + 1.0f32);
     store(output, 1, a + 2.0f32);
   } elif a > 10 {
@@ -455,7 +455,7 @@ TEST(WhenTest, StoreToMultipleOutputsInElifChain) {
   }
 }
 
-TEST(WhenTest, StoreInsideWhenWithoutElse) {
+TEST(AthenaIfBlockTest, StoreInsideIfWithoutElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -471,7 +471,7 @@ TEST(WhenTest, StoreInsideWhenWithoutElse) {
   std::string code = R"(
   a = load(entry_arg, 0);
   store(output, 0, 99f32);
-  when a > 10 {
+  if a > 10 {
     store(output, 0, a * 2.0f32);
   }
   )";
@@ -494,7 +494,7 @@ TEST(WhenTest, StoreInsideWhenWithoutElse) {
   }
 }
 
-TEST(WhenTest, CompoundConditionsWithFunctions) {
+TEST(AthenaIfBlockTest, CompoundConditionsWithFunctions) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -511,7 +511,7 @@ TEST(WhenTest, CompoundConditionsWithFunctions) {
   score = load(entry_arg, 0);
   level = load(entry_arg, 1);
   result = 0f32;
-  when score > 90 and level >= 3 {
+  if score > 90 and level >= 3 {
     result = score * 2.0f32;
   } elif score > 90 and level < 3 {
     result = score * 1.5f32;
@@ -565,7 +565,7 @@ TEST(WhenTest, CompoundConditionsWithFunctions) {
   }
 }
 
-TEST(WhenTest, IntermediateVarsAndComplexExprInWhen) {
+TEST(AthenaIfBlockTest, IntermediateVarsAndComplexExprInIf) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -584,7 +584,7 @@ TEST(WhenTest, IntermediateVarsAndComplexExprInWhen) {
   dist = CastF32(sqrt(CastF64(x * x + y * y)));
   category = 0f32;
   bonus = 0f32;
-  when dist > 100f32 {
+  if dist > 100f32 {
     category = 3f32;
     bonus = dist * 0.1f32;
   } elif dist > 50f32 {
@@ -630,7 +630,7 @@ TEST(WhenTest, IntermediateVarsAndComplexExprInWhen) {
   }
 }
 
-TEST(WhenTest, ConsecutiveWhenBlocks) {
+TEST(AthenaIfBlockTest, ConsecutiveIfBlocks) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -647,7 +647,7 @@ TEST(WhenTest, ConsecutiveWhenBlocks) {
   a = load(entry_arg, 0);
   b = load(entry_arg, 1);
   base = 0f32;
-  when a > 100 {
+  if a > 100 {
     base = 10f32;
   } elif a > 50 {
     base = 5f32;
@@ -655,7 +655,7 @@ TEST(WhenTest, ConsecutiveWhenBlocks) {
     base = 1f32;
   }
   multiplier = 1f32;
-  when b > 10 {
+  if b > 10 {
     multiplier = 3f32;
   } elif b > 5 {
     multiplier = 2f32;
@@ -686,7 +686,7 @@ TEST(WhenTest, ConsecutiveWhenBlocks) {
   }
 }
 
-TEST(WhenTest, WhenMixedWithIfAndSwitchExpr) {
+TEST(AthenaIfBlockTest, BlockMixedWithIfAndSwitchExpr) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -703,7 +703,7 @@ TEST(WhenTest, WhenMixedWithIfAndSwitchExpr) {
   a = load(entry_arg, 0);
   b = load(entry_arg, 1);
   result = 0f32;
-  when a > 0 {
+  if a > 0 {
     coeff = if(b > 5, 2.0f32, 1.0f32);
     result = a * coeff;
   } else {
@@ -747,7 +747,7 @@ TEST(WhenTest, WhenMixedWithIfAndSwitchExpr) {
   }
 }
 
-TEST(WhenTest, RateCalculationBusinessScenario) {
+TEST(AthenaIfBlockTest, RateCalculationBusinessScenario) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -766,7 +766,7 @@ TEST(WhenTest, RateCalculationBusinessScenario) {
   vip = load(entry_arg, 2);
   rate = 0f32;
   discount = 1f32;
-  when type == 1 and vip >= 3 {
+  if type == 1 and vip >= 3 {
     rate = 0.01f32;
     discount = 0.8f32;
   } elif type == 1 and vip >= 1 {
@@ -842,7 +842,7 @@ TEST(WhenTest, RateCalculationBusinessScenario) {
   }
 }
 
-TEST(WhenTest, FunctionCallInCondition) {
+TEST(AthenaIfBlockTest, FunctionCallInCondition) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -861,7 +861,7 @@ TEST(WhenTest, FunctionCallInCondition) {
   diff = abs(a - b);
   avg = (a + b) / 2f32;
   result = 0f32;
-  when diff > avg and max(a, b) > 100 {
+  if diff > avg and max(a, b) > 100 {
     result = max(a, b) - min(a, b);
   } elif diff > avg {
     result = (max(a, b) - min(a, b)) / 2f32;
@@ -902,7 +902,7 @@ TEST(WhenTest, FunctionCallInCondition) {
   }
 }
 
-TEST(WhenTest, TwoLevelNesting) {
+TEST(AthenaIfBlockTest, TwoLevelNesting) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -918,8 +918,8 @@ TEST(WhenTest, TwoLevelNesting) {
   std::string code = R"(
   a = load(entry_arg, 0);
   result = 0f32;
-  when a > 0 {
-    when a > 100 {
+  if a > 0 {
+    if a > 100 {
       result = 3f32;
     } elif a > 10 {
       result = 2f32;
@@ -927,7 +927,7 @@ TEST(WhenTest, TwoLevelNesting) {
       result = 1f32;
     }
   } else {
-    when a < -100 {
+    if a < -100 {
       result = -3f32;
     } elif a < -10 {
       result = -2f32;
@@ -979,7 +979,7 @@ TEST(WhenTest, TwoLevelNesting) {
   }
 }
 
-TEST(WhenTest, TwoLevelWithStoreAndMultipleOutputs) {
+TEST(AthenaIfBlockTest, TwoLevelWithStoreAndMultipleOutputs) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -998,9 +998,9 @@ TEST(WhenTest, TwoLevelWithStoreAndMultipleOutputs) {
   c = load(entry_arg, 2);
   r0 = 0f32;
   r1 = 0f32;
-  when a > 0 and b > 0 {
+  if a > 0 and b > 0 {
     r0 = a + b;
-    when c > 0 {
+    if c > 0 {
       r1 = c * 10f32;
       store(output, 2, 1f32);
     } else {
@@ -1057,7 +1057,7 @@ TEST(WhenTest, TwoLevelWithStoreAndMultipleOutputs) {
   }
 }
 
-TEST(WhenTest, ThreeLevelNesting) {
+TEST(AthenaIfBlockTest, ThreeLevelNesting) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1074,29 +1074,29 @@ TEST(WhenTest, ThreeLevelNesting) {
   a = load(entry_arg, 0);
   b = load(entry_arg, 1);
   result = 0f32;
-  when a > 0 {
-    when a > 100 {
-      when b > 0 {
+  if a > 0 {
+    if a > 100 {
+      if b > 0 {
         result = 100f32;
       } else {
         result = 99f32;
       }
     } else {
-      when b > 0 {
+      if b > 0 {
         result = 50f32;
       } else {
         result = 49f32;
       }
     }
   } else {
-    when a < -100 {
-      when b > 0 {
+    if a < -100 {
+      if b > 0 {
         result = -100f32;
       } else {
         result = -99f32;
       }
     } else {
-      when b > 0 {
+      if b > 0 {
         result = -50f32;
       } else {
         result = -49f32;
@@ -1159,7 +1159,7 @@ TEST(WhenTest, ThreeLevelNesting) {
   }
 }
 
-TEST(WhenTest, FourLevelNesting) {
+TEST(AthenaIfBlockTest, FourLevelNesting) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1176,10 +1176,10 @@ TEST(WhenTest, FourLevelNesting) {
   a = load(entry_arg, 0);
   b = load(entry_arg, 1);
   result = 0f32;
-  when a > 0 {
-    when a > 50 {
-      when b > 0 {
-        when b > 50 {
+  if a > 0 {
+    if a > 50 {
+      if b > 0 {
+        if b > 50 {
           result = 1f32;
         } else {
           result = 2f32;
@@ -1188,8 +1188,8 @@ TEST(WhenTest, FourLevelNesting) {
         result = 3f32;
       }
     } else {
-      when b > 0 {
-        when b > 50 {
+      if b > 0 {
+        if b > 50 {
           result = 4f32;
         } else {
           result = 5f32;
@@ -1199,8 +1199,8 @@ TEST(WhenTest, FourLevelNesting) {
       }
     }
   } else {
-    when a < -50 {
-      when b > 0 {
+    if a < -50 {
+      if b > 0 {
         result = 7f32;
       } else {
         result = 8f32;
@@ -1271,7 +1271,7 @@ TEST(WhenTest, FourLevelNesting) {
   }
 }
 
-TEST(WhenTest, ThreeLevelModifyDifferentVars) {
+TEST(AthenaIfBlockTest, ThreeLevelModifyDifferentVars) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1291,11 +1291,11 @@ TEST(WhenTest, ThreeLevelModifyDifferentVars) {
   tier = 0f32;
   grade = 0f32;
   bonus = 0f32;
-  when a > 100 {
+  if a > 100 {
     tier = 3f32;
-    when b > 50 {
+    if b > 50 {
       grade = 2f32;
-      when c > 10 {
+      if c > 10 {
         bonus = 100f32;
       } else {
         bonus = 50f32;
@@ -1306,7 +1306,7 @@ TEST(WhenTest, ThreeLevelModifyDifferentVars) {
     }
   } elif a > 50 {
     tier = 2f32;
-    when b > 50 {
+    if b > 50 {
       grade = 2f32;
       bonus = 30f32;
     } else {
@@ -1376,7 +1376,7 @@ TEST(WhenTest, ThreeLevelModifyDifferentVars) {
   }
 }
 
-TEST(WhenTest, ThreeLevelWithExpressions) {
+TEST(AthenaIfBlockTest, ThreeLevelWithExpressions) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1394,11 +1394,11 @@ TEST(WhenTest, ThreeLevelWithExpressions) {
   b = load(entry_arg, 1);
   c = load(entry_arg, 2);
   result = 0f32;
-  when a > 0 {
+  if a > 0 {
     factor = if(a > 100, 2.0f32, 1.0f32);
-    when b > 0 {
+    if b > 0 {
       scale = switch(b > 100, 3.0f32, b > 50, 2.0f32, 1.0f32);
-      when c > 0 {
+      if c > 0 {
         result = a * factor + b * scale + c;
       } else {
         result = a * factor + b * scale;
@@ -1441,7 +1441,7 @@ TEST(WhenTest, ThreeLevelWithExpressions) {
   }
 }
 
-TEST(WhenTest, RejectBranchesAfterElse) {
+TEST(AthenaIfBlockTest, RejectBranchesAfterElse) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1450,18 +1450,24 @@ TEST(WhenTest, RejectBranchesAfterElse) {
     const char* unexpected;
     const char* location;
   };
-  const std::array<InvalidBranchCase, 6> cases = {
-      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } else { r = 2; }\nelif false { r = 3; }", "elif",
+  const std::array<InvalidBranchCase, 9> cases = {
+      InvalidBranchCase{"r = 0;\nif true { r = 1; } else { r = 2; }\nelif false { r = 3; }", "elif",
                         "line 3, column 1\n"},
-      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } elif false { r = 2; } else { r = 3; }\nelif true { r = 4; }",
+      InvalidBranchCase{"r = 0;\nif true { r = 1; } elif false { r = 2; } else { r = 3; }\nelif true { r = 4; }",
                         "elif", "line 3, column 1\n"},
-      InvalidBranchCase{"r = 0;\nwhen false { r = 1; } else { r = 2; }\nelse { r = 3; }", "else", "line 3, column 1\n"},
-      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } elif false { r = 2; } else { r = 3; }\nelse { r = 4; }", "else",
+      InvalidBranchCase{"r = 0;\nif false { r = 1; } else { r = 2; }\nelse { r = 3; }", "else", "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nif true { r = 1; } elif false { r = 2; } else { r = 3; }\nelse { r = 4; }", "else",
                         "line 3, column 1\n"},
-      InvalidBranchCase{"r = 0;\nwhen true {\nwhen false { r = 1; } else { r = 2; }\nelif true { r = 3; }\n}", "elif",
+      InvalidBranchCase{"r = 0;\nif true {\nif false { r = 1; } else { r = 2; }\nelif true { r = 3; }\n}", "elif",
                         "line 4, column 1\n"},
-      InvalidBranchCase{"r = 0;\nwhen true { r = 1; } else { r = 2; }\n// branch chain ended\nelif false { r = 3; }",
+      InvalidBranchCase{"r = 0;\nif true { r = 1; } else { r = 2; }\n// branch chain ended\nelif false { r = 3; }",
                         "elif", "line 4, column 1\n"},
+      InvalidBranchCase{"r = 0;\nif (true) { r = 1; } else { r = 2; }\nelse if (false) { r = 3; }", "else",
+                        "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nif (true) { r = 1; } else { r = 2; }\nelif false { r = 3; }", "elif",
+                        "line 3, column 1\n"},
+      InvalidBranchCase{"r = 0;\nif (false) { r = 1; } elif (true) { r = 2; } else { r = 3; }\nelse { r = 4; }", "else",
+                        "line 3, column 1\n"},
   };
   for (const auto& test_case : cases) {
     SCOPED_TRACE(test_case.code);
@@ -1476,7 +1482,25 @@ TEST(WhenTest, RejectBranchesAfterElse) {
   }
 }
 
-TEST(WhenTest, BranchChainFormsPreserveExecution) {
+TEST(AthenaIfBlockTest, RejectElseIfSyntax) {
+  AthenaPipeline athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  const std::array<const char*, 3> cases = {
+      "if (true) { 0; }\nelse if (false) { 1; }",
+      "if (true) { 0; } elif (false) { 1; }\nelse if (true) { 2; }",
+      "if (true) { 0; }\nelse /* comment */ if (false) { 1; }",
+  };
+  for (const auto* code : cases) {
+    SCOPED_TRACE(code);
+    const auto status = athena.Compile({code}, func_registry);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("syntax error, unexpected if"), std::string::npos) << status.ToString();
+    EXPECT_NE(status.ToString().find("line 2"), std::string::npos) << status.ToString();
+  }
+}
+
+TEST(AthenaIfBlockTest, BranchChainFormsPreserveExecution) {
   std::unique_ptr<FunctionRegistry> func_registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
   ASSERT_TRUE(
@@ -1493,18 +1517,36 @@ TEST(WhenTest, BranchChainFormsPreserveExecution) {
     const char* branches;
     std::array<float, 5> expected;
   };
-  const std::array<BranchCase, 6> cases = {
-      BranchCase{"when a > 2 { r = 30f32; }", {99, 99, 99, 99, 30}},
-      BranchCase{"when a > 2 { r = 30f32; } else { r = -1f32; }", {-1, -1, -1, -1, 30}},
-      BranchCase{"when a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; }", {99, 99, 10, 20, 30}},
-      BranchCase{"when a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } else { r = -1f32; }",
+  const std::array<BranchCase, 15> cases = {
+      BranchCase{"if a > 2 { r = 30f32; }", {99, 99, 99, 99, 30}},
+      BranchCase{"if a > 2 { r = 30f32; } else { r = -1f32; }", {-1, -1, -1, -1, 30}},
+      BranchCase{"if a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; }", {99, 99, 10, 20, 30}},
+      BranchCase{"if a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } else { r = -1f32; }",
                  {-1, -1, 10, 20, 30}},
-      BranchCase{"when a > 2 { r = 30f32; } else { when a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } "
+      BranchCase{"if a > 2 { r = 30f32; } else { if a > 1 { r = 20f32; } elif a > 0 { r = 10f32; } "
                  "else { r = -1f32; } }",
                  {-1, -1, 10, 20, 30}},
-      BranchCase{"when a > 2 { r = 30f32; } else { r = 0f32; } "
-                 "when a > 1 { r = r + 2f32; } elif a > 0 { r = r + 1f32; } else { r = r - 1f32; }",
+      BranchCase{"if a > 2 { r = 30f32; } else { r = 0f32; } "
+                 "if a > 1 { r = r + 2f32; } elif a > 0 { r = r + 1f32; } else { r = r - 1f32; }",
                  {-1, -1, 1, 2, 32}},
+      BranchCase{"if ((a > 2)) { r = 30f32; } else { r = -1f32; }", {-1, -1, -1, -1, 30}},
+      BranchCase{"if (a > 2) { r = 30f32; } elif (a > 1) { r = 20f32; } elif (a > 0) { r = 10f32; }",
+                 {99, 99, 10, 20, 30}},
+      BranchCase{"if (a > 2) { r = 30f32; } elif (a > 1) { r = 20f32; } elif (a > 0) { r = 10f32; } "
+                 "else { r = -1f32; }",
+                 {-1, -1, 10, 20, 30}},
+      BranchCase{"if (a > 2) { r = 30f32; } else { if (a > 1) { r = 20f32; } elif (a > 0) { r = 10f32; } "
+                 "else { r = -1f32; } }",
+                 {-1, -1, 10, 20, 30}},
+      BranchCase{"if (a > 2) { r = 30f32; } elif a > 1 { r = 20f32; } else { r = -1f32; }", {-1, -1, -1, 20, 30}},
+      BranchCase{"if if(a > 1, true, false) { r = 20f32; } else { r = -1f32; }", {-1, -1, -1, 20, 20}},
+      BranchCase{"if (a > 1 and if(a > 2, true, false)) { r = 30f32; }", {99, 99, 99, 99, 30}},
+      BranchCase{"r = if(a > 0, if(a > 2, 30f32, 10f32), -1f32); "
+                 "if (if(a > 1, true, false)) { r = r + 2f32; }",
+                 {-1, -1, 10, 12, 32}},
+      BranchCase{"if(a > 0, 1, 2); if (a > 2) { r = 30f32; } else { r = -1f32; } "
+                 "if (a > 1) { r = r + 2f32; }",
+                 {-1, -1, -1, 1, 32}},
   };
   const std::array<float, 5> inputs = {-1, 0, 1, 2, 3};
   for (const auto& test_case : cases) {
@@ -1524,30 +1566,83 @@ TEST(WhenTest, BranchChainFormsPreserveExecution) {
   }
 }
 
-TEST(WhenTest, WhenBlockNotAllowedInExpressionMode) {
-  AthenaExpression athena;
+TEST(AthenaIfBlockTest, LegacyWhenAliasPreservesExecution) {
   std::unique_ptr<FunctionRegistry> func_registry;
-  EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
-  {
-    FunctionSignature sign("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32);
-    EXPECT_TRUE(func_registry->RegisterReadOnlyCFunc(sign, reinterpret_cast<void*>(LoadF32)).ok());
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  ASSERT_TRUE(
+      func_registry
+          ->RegisterReadOnlyCFunc(FunctionSignature("load", {ValueType::kPtr, ValueType::kI32}, ValueType::kF32),
+                                  reinterpret_cast<void*>(LoadF32))
+          .ok());
+  ASSERT_TRUE(func_registry
+                  ->RegisterStoreCFunc(
+                      FunctionSignature("store", {ValueType::kPtr, ValueType::kI32, ValueType::kF32}, ValueType::kVoid),
+                      reinterpret_cast<void*>(StoreF32), 1)
+                  .ok());
+  const std::array<const char*, 2> branches = {
+      "when a > 2 { r = 30f32; } elif a > 1 { r = 20f32; } "
+      "else { if (a > 0) { r = 10f32; } else { r = -1f32; } }",
+      "if (a > 2) { r = 30f32; } elif (a > 1) { r = 20f32; } "
+      "else { when a > 0 { r = 10f32; } else { r = -1f32; } }",
+  };
+  const std::array<float, 5> inputs = {-1, 0, 1, 2, 3};
+  const std::array<float, 5> expected = {-1, -1, 10, 20, 30};
+  for (const auto* branch : branches) {
+    SCOPED_TRACE(branch);
+    AthenaPipeline athena;
+    const std::string code = std::string("a = load(entry_arg, 0); r = 99f32; ") + branch + " store(output, 0, r);";
+    const auto status = athena.Compile({code}, func_registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    for (size_t i = 0; i < inputs.size(); ++i) {
+      SCOPED_TRACE(inputs[i]);
+      std::array<float, 1> input = {inputs[i]};
+      std::array<float, 1> output = {0};
+      ASSERT_TRUE(athena.Execute(input.data(), output.data()).ok());
+      EXPECT_FLOAT_EQ(output[0], expected[i]);
+    }
   }
-
-  std::string code = R"(
-  a = load(entry_arg, 0);
-  r = 0f32;
-  when a > 0 {
-    r = 1f32;
-  }
-  r;
-  )";
-
-  auto status = athena.Compile(code, func_registry);
-  EXPECT_FALSE(status.ok());
-  EXPECT_NE(status.ToString().find("when block is not allowed in expression mode"), std::string::npos);
+  AthenaExpression expression;
+  const auto status = expression.Compile("r = 0f32; when true { r = 1f32; } r;", func_registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("block-level conditionals are not allowed in expression mode"), std::string::npos)
+      << status.ToString();
 }
 
-TEST(WhenTest, VariableTypeMismatchInWhenBranch) {
+TEST(AthenaIfBlockTest, RejectEmptyBranchBodies) {
+  AthenaPipeline athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  const std::array<const char*, 8> cases = {
+      "if true { }",
+      "if (true) { }",
+      "if (true) { // TODO\n}",
+      "if (true) { /* TODO */ }",
+      "if (true) { 0; } elif (false) { }",
+      "if (true) { 0; } elif false { }",
+      "if (true) { 0; } else { }",
+      "if (true) { ; }",
+  };
+  for (const auto* code : cases) {
+    SCOPED_TRACE(code);
+    const auto status = athena.Compile({code}, func_registry);
+    ASSERT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("syntax error"), std::string::npos) << status.ToString();
+    EXPECT_NE(status.ToString().find("line "), std::string::npos) << status.ToString();
+  }
+}
+
+TEST(AthenaIfBlockTest, IfBlockNotAllowedInExpressionMode) {
+  AthenaExpression athena;
+  std::unique_ptr<FunctionRegistry> func_registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
+  const auto status = athena.Compile("r = 0;\nif (true) { r = 1; }\nr;", func_registry);
+  ASSERT_FALSE(status.ok());
+  EXPECT_NE(status.ToString().find("block-level conditionals are not allowed in expression mode"), std::string::npos)
+      << status.ToString();
+  EXPECT_NE(status.ToString().find("line 2, column 1"), std::string::npos) << status.ToString();
+}
+
+TEST(AthenaIfBlockTest, VariableTypeMismatchInIfBranch) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1563,7 +1658,7 @@ TEST(WhenTest, VariableTypeMismatchInWhenBranch) {
   std::string code = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = 42;
   }
   store(output, 0, r);
@@ -1575,7 +1670,7 @@ TEST(WhenTest, VariableTypeMismatchInWhenBranch) {
   EXPECT_NE(status.ToString().find("cannot assign"), std::string::npos);
 }
 
-TEST(WhenTest, VariableTypeMismatchInElseBranch) {
+TEST(AthenaIfBlockTest, VariableTypeMismatchInElseBranch) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1591,7 +1686,7 @@ TEST(WhenTest, VariableTypeMismatchInElseBranch) {
   std::string code = R"(
   a = load(entry_arg, 0);
   r = 0.0f32;
-  when a > 5.0f32 {
+  if a > 5.0f32 {
     r = 1.0f32;
   } else {
     r = 42;
@@ -1605,7 +1700,7 @@ TEST(WhenTest, VariableTypeMismatchInElseBranch) {
   EXPECT_NE(status.ToString().find("cannot assign"), std::string::npos);
 }
 
-TEST(WhenTest, StringConditionReject) {
+TEST(AthenaIfBlockTest, StringConditionReject) {
   AthenaPipeline athena;
   std::unique_ptr<FunctionRegistry> func_registry;
   EXPECT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&func_registry).ok());
@@ -1616,7 +1711,7 @@ TEST(WhenTest, StringConditionReject) {
 
   std::string code = R"(
   r = 0.0f32;
-  when "hello" {
+  if "hello" {
     r = 1.0f32;
   }
   store(output, 0, r);
