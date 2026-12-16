@@ -205,18 +205,23 @@ string/list ownership, and compiled-artifact save/load.
 * 4.Block-level conditional statements are supported using the `when`/`elif`/`else` syntax (only available in pipeline mode, not in expression mode). Unlike the expression-level `if()`, `when` blocks can modify outer-scope variables within their branches. The syntax is:
 
 ```
-when condition1 {
-  // statements
-} elif condition2 {
-  // statements
+x = 1;
+result = 0;
+when x > 0 {
+  result = 1;
+} elif x < 0 {
+  result = -1;
 } else {
-  // statements
+  result = 0;
 }
 ```
 
 Note: Variables modified inside `when` branches must maintain the same type as their original declaration. Nested `when` blocks are also supported.
 `elif` branches are optional; at most one `else` is allowed, and it must be
 last. A completed `when` chain has no trailing semicolon.
+Each `when`, `elif`, and `else` branch body must contain at least one
+statement. Empty blocks and blocks containing only comments are syntax
+errors; a standalone `;` is not a valid statement.
 
 * 5.You can obtain the input parameter pointer through the `entry_arg` name and the output parameter pointer through the `output` name. (The `exec_ctx` identifier is also still recognised as a legacy keyword that materialises the `ExecContext` pointer; new code does not need to pass it because functions registered via `RegisterReadOnlyCFuncWithExecCtx` get it injected by codegen.)
 
