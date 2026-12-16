@@ -20,6 +20,11 @@ not imply immediate termination or rollback. See
 [errors](../README.md#errors-and-execution-lifecycle), and
 [data lifetime](../athena/README.md#callbacks-and-data-lifetime).
 
+These signatures assume a [validated platform ABI](../README.md#platform-support).
+Custom LLVM codegen that emits native calls directly is responsible for the
+target ABI's integer extensions and aggregate passing/return conventions;
+see [Custom LLVM Codegen](../README.md#custom-llvm-codegen).
+
 ## Contents
 
 * [Basic numeric functions](#basic-type-functions)
@@ -893,6 +898,13 @@ Return the truncated list.
 ## ListAdd
 Return a new list after adding a number to all elements in the list.
 
+For both `i32list` and `i64list` overloads (list-scalar and list-list), every
+mathematical element result must fit in the signed element type; results are
+not automatically widened. Overflow is unchecked undefined behavior, with
+no guaranteed wraparound or `RuntimeError`. This precondition applies to SIMD
+batches as well as scalar loops/tails. See
+[Numeric Operation Preconditions](../README.md#numeric-operation-preconditions).
+
     u8list  ListAdd(u8list src, u8 add)
     u16list ListAdd(u16list src, u16 add)
     u32list ListAdd(u32list src, u32 add)
@@ -919,6 +931,11 @@ Add two lists element-wise and return a new list. Both lists must have equal len
 
 ## ListSub
 Return a new list after subtracting a number to all elements in the list.
+
+For `i32list` and `i64list`, both list-scalar and list-list overloads have the
+same [signed-overflow preconditions as `ListAdd`](#listadd): every element
+result must fit in its signed element type, without automatic widening or
+guaranteed wraparound or `RuntimeError` on overflow.
 
     u8list  ListSub(u8list lhs, u8 rhs)
     u16list ListSub(u16list lhs, u16 rhs)
@@ -947,6 +964,11 @@ Subtract two lists element-wise and return a new list. Both lists must have equa
 ## ListMul
 Return a new list after multiplying all elements in the list by a number.
 For both overloads, `u16` products wrap modulo 65536.
+
+For `i32list` and `i64list`, both list-scalar and list-list overloads have the
+same [signed-overflow preconditions as `ListAdd`](#listadd): every element
+result must fit in its signed element type, without automatic widening or
+guaranteed wraparound or `RuntimeError` on overflow.
 
     u8list  ListMul(u8list lhs, u8 rhs)
     u16list ListMul(u16list lhs, u16 rhs)
@@ -1569,7 +1591,20 @@ The result length is the list operand's length. See
     f64list IfByBitmap(u8list bitmap, f64list lhs, f64list rhs)
 
 ## MurmurHash3X8632
-MurmurHash3_x86_32 algorithm
+Return the MurmurHash3_x86_32 hash of the list's raw element bytes, using
+seed `0x9747b28c`. Only `len * sizeof(element)` bytes starting at `data` are
+hashed; the list descriptor is not hashed.
+
+Floating-point values are not normalized: `+0.0` and `-0.0` have different
+byte representations and can produce different hashes. NaN sign and payload
+bits also participate in the hash. This differs from the key equivalence of
+[`GroupIndex`](#groupindex), [`Unique`](#unique),
+[`CountDistinct`](#countdistinct), and [`ListLookupIndex`](#listlookupindex),
+which treat both zeros as one key and all NaNs as one key. Do not use this
+raw-byte hash directly as a hasher for that key equivalence.
+
+The input bytes use the element type's native representation and byte order;
+the hash is not a portable numeric encoding across types or platforms.
 
 The imported implementation retains its `int` byte-length interface. Input
 byte size (`len * sizeof(element)`) must not exceed `INT_MAX`; larger inputs
