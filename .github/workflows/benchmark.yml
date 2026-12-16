@@ -131,9 +131,10 @@ jobs:
           output-file-path: benchmark_result.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
           auto-push: true
-          # 超过基线 130% 视为性能回退（仅在 PR 上评论，不让 CI fail）。
+          # 超过基线 130% 视为性能回退，使用 job summary，不发提交评论或让 CI fail。
           alert-threshold: '130%'
-          comment-on-alert: true
+          comment-on-alert: false
+          summary-always: true
           fail-on-alert: false
           # 结果页面：https://<owner>.github.io/JitFusion/dev/bench/
           benchmark-data-dir-path: dev/bench
