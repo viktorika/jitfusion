@@ -12,6 +12,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/GlobalVariable.h"
@@ -24,8 +25,11 @@ namespace {
 
 llvm::GlobalVariable *CreatePrivateGlobal(llvm::Module &m, llvm::Constant *init, llvm::StringRef name_hint,
                                           unsigned alignment) {
-  auto *gv = new llvm::GlobalVariable(m, init->getType(), /*isConstant=*/true, llvm::GlobalValue::PrivateLinkage, init,
-                                      name_hint);
+  // Avoid passing std::optional across the LLVM library ABI.
+  auto *gv =
+      new llvm::GlobalVariable(init->getType(), /*isConstant=*/true, llvm::GlobalValue::PrivateLinkage, init, name_hint,
+                               llvm::GlobalVariable::NotThreadLocal, m.getDataLayout().getDefaultGlobalsAddressSpace());
+  m.insertGlobalVariable(gv);
   gv->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
   if (alignment > 0) {
     gv->setAlignment(llvm::Align(alignment));
