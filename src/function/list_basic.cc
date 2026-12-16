@@ -116,22 +116,13 @@ inline ListType SortDesc(ListType a, void *exec_context) {
 }
 
 llvm::Value *CallBuiltinTruncateFunction(const FunctionSignature & /*sign*/,
-                                         const std::vector<llvm::Type *> &arg_llvm_type_list,
+                                         const std::vector<llvm::Type *> & /*arg_llvm_type_list*/,
                                          const std::vector<llvm::Value *> &arg_llvm_value_list, IRCodeGenContext &ctx) {
-  llvm::Value *result_ptr = ctx.builder.CreateAlloca(arg_llvm_type_list[0], nullptr, "create result ptr");
-  ctx.builder.CreateStore(arg_llvm_value_list[0], result_ptr);
-  llvm::Value *len_ptr = ctx.builder.CreateGEP(arg_llvm_type_list[0], result_ptr,
-                                               {llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx.context), 0),
-                                                llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx.context), 1)},
-                                               "load len_ptr");
-
   llvm::Value *new_len = ctx.builder.CreateZExt(arg_llvm_value_list[1], llvm::Type::getInt64Ty(ctx.context));
-  llvm::Value *old_len = ctx.builder.CreateLoad(llvm::Type::getInt64Ty(ctx.context), len_ptr, "old_len");
+  llvm::Value *old_len = ctx.builder.CreateExtractValue(arg_llvm_value_list[0], {1}, "old_len");
   llvm::Value *cmp = ctx.builder.CreateICmpULT(new_len, old_len, "cmp_len");
   llvm::Value *final_len = ctx.builder.CreateSelect(cmp, new_len, old_len, "final_len");
-  ctx.builder.CreateStore(final_len, len_ptr);
-  llvm::Value *result = ctx.builder.CreateLoad(arg_llvm_type_list[0], result_ptr, "result");
-  return result;
+  return ctx.builder.CreateInsertValue(arg_llvm_value_list[0], final_len, {1}, "result");
 }
 
 template <typename ListType>
