@@ -83,7 +83,8 @@ class JitCore {
  private:
   // Shared between BuildAndLink and LoadObject: construct a fresh LLJIT
   // with the right FP options and add the process dylib resolver.
-  Status CreateJit();
+  // Optionally create a matching TargetMachine for IR optimization.
+  Status CreateJit(std::unique_ptr<llvm::TargetMachine>* target_machine = nullptr);
 
   ExecEngineOption option_;
   std::unique_ptr<llvm::orc::LLJIT> jit_;

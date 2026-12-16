@@ -223,16 +223,23 @@ Status BuildEntryFunction(llvm::LLVMContext& llvm_context, std::unique_ptr<llvm:
 
 }  // namespace
 
-Status JitCore::CreateJit() {
+Status JitCore::CreateJit(std::unique_ptr<llvm::TargetMachine>* target_machine) {
   static auto machine = LLVMInit();
   const auto fp_mode = option_.fp_math_mode;
   auto jit_or_err =
       llvm::orc::LLJITBuilder()
-          .setCompileFunctionCreator([fp_mode](llvm::orc::JITTargetMachineBuilder jtmb)
+          .setCompileFunctionCreator([fp_mode, target_machine](llvm::orc::JITTargetMachineBuilder jtmb)
                                          -> llvm::Expected<std::unique_ptr<llvm::orc::IRCompileLayer::IRCompiler>> {
             jtmb.setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
             jtmb.getOptions().AllowFPOpFusion =
                 fp_mode == FPMathMode::kFast ? llvm::FPOpFusion::Fast : llvm::FPOpFusion::Strict;
+            if (target_machine != nullptr) {
+              auto tm = jtmb.createTargetMachine();
+              if (!tm) {
+                return tm.takeError();
+              }
+              *target_machine = std::move(*tm);
+            }
             return std::make_unique<llvm::orc::ConcurrentIRCompiler>(std::move(jtmb));
           })
           .create();
@@ -288,7 +295,8 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
     return Status::RuntimeError("Module verification failed: ", error_info);
   }
 
-  JF_RETURN_NOT_OK(CreateJit());
+  std::unique_ptr<llvm::TargetMachine> target_machine;
+  JF_RETURN_NOT_OK(CreateJit(&target_machine));
 
   if (option_.enable_save_compiled) {
     jit_->getObjTransformLayer().setTransform(
@@ -300,15 +308,16 @@ Status JitCore::BuildAndLink(const std::vector<ExecNode*>& nodes, const std::vec
           return obj_buf;
         });
   }
-  // Entry lookup materializes the module synchronously; do not retain the registry afterward.
+  // Entry lookup materializes the module synchronously; clear the transform
+  // before the TargetMachine is destroyed or the registry can expire.
   auto clear_transform = llvm::make_scope_exit(
       [this] { jit_->getIRTransformLayer().setTransform(llvm::orc::IRTransformLayer::identityTransform); });
   jit_->getIRTransformLayer().setTransform(
-      [this, registry = func_registry.get()](
+      [this, registry = func_registry.get(), tm = target_machine.get()](
           llvm::orc::ThreadSafeModule tsm,
           const llvm::orc::MaterializationResponsibility& /*r*/) -> llvm::Expected<llvm::orc::ThreadSafeModule> {
-        auto status = tsm.withModuleDo([this, registry](llvm::Module& module) {
-          llvm::PassBuilder pb;
+        auto status = tsm.withModuleDo([this, registry, tm](llvm::Module& module) {
+          llvm::PassBuilder pb(tm);
 
           llvm::LoopAnalysisManager lam;
           llvm::FunctionAnalysisManager fam;
