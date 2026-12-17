@@ -36,6 +36,46 @@ void CheckDocumentedListExample(const std::string& code, const RetType& expected
 
 }  // namespace
 
+TEST(ListFunctionTest, ListSliceSupportsMiddleSuffixAndEmptyResults) {
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("ListSlice([10, 20, 30, 40, 50], 1u64, 3u64);", std::vector<int32_t>{20, 30, 40}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("ListSlice([10, 20, 30, 40, 50], 3u32, 9u64);", std::vector<int32_t>{40, 50}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("ListSlice([\"a\", \"b\", \"c\"], 1u64, 2u32);", std::vector<std::string>{"b", "c"}));
+  for (const char* code : {"ListSlice([10, 20], 2u32, 1u32);", "ListSlice([10, 20], 1u64, 0u64);",
+                           "ListSlice(Truncate([10], 0u64), 0u64, 1u64);"}) {
+    SCOPED_TRACE(code);
+    ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(code, std::vector<int32_t>{}));
+  }
+}
+
+TEST(ListFunctionTest, ListSliceComposesWithOtherListFunctionsAndConditionalArguments) {
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ListSlice(ListSlice([10, 20, 30, 40, 50], 1u64, 4u64), 1u64, 2u64);", std::vector<int32_t>{30, 40}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("SortDesc(ListSlice([10, 30, 20, 40], 1u64, 2u64));", std::vector<int32_t>{30, 20}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ListGather([10, 20, 30], ListSlice(ArgSortDesc([10, 30, 20]), 1u64, 2u64), 0);", std::vector<int32_t>{30, 10}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ListSlice(if(true, [10, 20, 30], [40]), if(true, 1u64, 0u64), if(false, 0u32, 2u32));",
+      std::vector<int32_t>{20, 30}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("if(true, ListSlice([10, 20], 1u64, 1u64), [30]);", std::vector<int32_t>{20}));
+}
+
+TEST(ListFunctionTest, ListSliceRejectsSignedIndicesAndInvalidSignatures) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* code :
+       {"ListSlice([1, 2], 0, 1u64);", "ListSlice([1, 2], 0u64, -1);", "ListSlice([1, 2], 0.0, 1u64);",
+        "ListSlice(\"abc\", 0u64, 1u64);", "ListSlice([1, 2], 0u64);"}) {
+    SCOPED_TRACE(code);
+    AthenaExpression expression;
+    EXPECT_FALSE(expression.Compile(code, registry).ok());
+  }
+}
+
 TEST(ListFunctionTest, DocumentedMultiKeySortingExample) {
   const std::string setup = R"(
     category = ["b", "a", "a", "a", "b", "a"];

@@ -161,6 +161,14 @@ llvm::Value *CallBuiltinTruncateFunction(const FunctionSignature & /*sign*/,
   return ctx.builder.CreateInsertValue(arg_llvm_value_list[0], final_len, {1}, "result");
 }
 
+template <typename ListType, typename OffsetType, typename LengthType>
+ListType ListSlice(ListType list, OffsetType offset, LengthType length) {
+  if (offset >= list.len || length == 0) {
+    return {nullptr, 0};
+  }
+  return {list.data + offset, std::min<uint64_t>(length, list.len - offset)};
+}
+
 template <typename ListType>
 uint32_t MurmurHash3X8632(ListType a) {
   uint32_t result;
@@ -555,6 +563,38 @@ Status InitTruncateFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
+template <typename ListType>
+Status InitListSliceForType(FunctionRegistry *reg, ValueType list_type) {
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
+      FunctionSignature("ListSlice", {list_type, ValueType::kU32, ValueType::kU32}, list_type),
+      reinterpret_cast<void *>(ListSlice<ListType, uint32_t, uint32_t>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
+      FunctionSignature("ListSlice", {list_type, ValueType::kU32, ValueType::kU64}, list_type),
+      reinterpret_cast<void *>(ListSlice<ListType, uint32_t, uint64_t>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
+      FunctionSignature("ListSlice", {list_type, ValueType::kU64, ValueType::kU32}, list_type),
+      reinterpret_cast<void *>(ListSlice<ListType, uint64_t, uint32_t>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
+      FunctionSignature("ListSlice", {list_type, ValueType::kU64, ValueType::kU64}, list_type),
+      reinterpret_cast<void *>(ListSlice<ListType, uint64_t, uint64_t>)));
+  return Status::OK();
+}
+
+Status InitListSliceFunc(FunctionRegistry *reg) {
+  JF_RETURN_NOT_OK(InitListSliceForType<U8ListStruct>(reg, ValueType::kU8List));
+  JF_RETURN_NOT_OK(InitListSliceForType<U16ListStruct>(reg, ValueType::kU16List));
+  JF_RETURN_NOT_OK(InitListSliceForType<U32ListStruct>(reg, ValueType::kU32List));
+  JF_RETURN_NOT_OK(InitListSliceForType<U64ListStruct>(reg, ValueType::kU64List));
+  JF_RETURN_NOT_OK(InitListSliceForType<I8ListStruct>(reg, ValueType::kI8List));
+  JF_RETURN_NOT_OK(InitListSliceForType<I16ListStruct>(reg, ValueType::kI16List));
+  JF_RETURN_NOT_OK(InitListSliceForType<I32ListStruct>(reg, ValueType::kI32List));
+  JF_RETURN_NOT_OK(InitListSliceForType<I64ListStruct>(reg, ValueType::kI64List));
+  JF_RETURN_NOT_OK(InitListSliceForType<F32ListStruct>(reg, ValueType::kF32List));
+  JF_RETURN_NOT_OK(InitListSliceForType<F64ListStruct>(reg, ValueType::kF64List));
+  JF_RETURN_NOT_OK(InitListSliceForType<StringListStruct>(reg, ValueType::kStringList));
+  return Status::OK();
+}
+
 Status InitHashFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(
       reg->RegisterReadOnlyCFunc(FunctionSignature("MurmurHash3X8632", {ValueType::kU8List}, ValueType::kU32),
@@ -685,6 +725,7 @@ Status InitListBasicFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(InitLenFunc(reg));
   JF_RETURN_NOT_OK(InitSortFunc(reg));
   JF_RETURN_NOT_OK(InitTruncateFunc(reg));
+  JF_RETURN_NOT_OK(InitListSliceFunc(reg));
   JF_RETURN_NOT_OK(InitHashFunc(reg));
   JF_RETURN_NOT_OK(InitListCastFunc(reg));
   JF_RETURN_NOT_OK(InitUniqueFunc(reg));
