@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -73,18 +74,26 @@ llvm::Value *CallBuiltinLenFunction(const FunctionSignature & /*sign*/,
   return len_value;
 }
 
-template <typename ListType>
-inline typename ListType::CElementType *PartitionNaNsLast(ListType list) {
-  auto *end = list.data + list.len;
-  if constexpr (std::is_floating_point_v<typename ListType::CElementType>) {
-    // Keep NaNs out of std::sort's strict-weak-order comparisons.
-    return std::partition(list.data, end, [](auto value) { return !std::isnan(value); });
+template <bool Descending, typename T>
+bool SortKeyLess(const T &lhs, const T &rhs) {
+  if constexpr (std::is_same_v<T, StringStruct>) {
+    const auto lhs_view = lhs.len == 0 ? std::string_view{} : std::string_view(lhs.data, lhs.len);
+    const auto rhs_view = rhs.len == 0 ? std::string_view{} : std::string_view(rhs.data, rhs.len);
+    return Descending ? rhs_view < lhs_view : lhs_view < rhs_view;
+  } else {
+    if constexpr (std::is_floating_point_v<T>) {
+      const bool lhs_nan = std::isnan(lhs);
+      const bool rhs_nan = std::isnan(rhs);
+      if (lhs_nan || rhs_nan) {
+        return !lhs_nan && rhs_nan;
+      }
+    }
+    return Descending ? rhs < lhs : lhs < rhs;
   }
-  return end;
 }
 
-template <typename ListType>
-inline ListType SortAsc(ListType a, void *exec_context) {
+template <typename ListType, bool Descending>
+inline ListType Sort(ListType a, void *exec_context) {
   if (a.len == 0) {
     return {nullptr, 0};
   }
@@ -94,25 +103,52 @@ inline ListType SortAsc(ListType a, void *exec_context) {
       exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
   result.len = a.len;
   memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
-  auto *numeric_end = PartitionNaNsLast(result);
-  std::sort(result.data, numeric_end);
+  std::sort(result.data, result.data + result.len, SortKeyLess<Descending, typename ListType::CElementType>);
   return result;
 }
 
-template <typename ListType>
-inline ListType SortDesc(ListType a, void *exec_context) {
-  if (a.len == 0) {
+template <typename ListType, bool Descending>
+U64ListStruct ArgSort(ListType keys, void *exec_context) {
+  if (keys.len == 0) {
     return {nullptr, 0};
   }
-  auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
-  ListType result;
-  result.data = reinterpret_cast<typename ListType::CElementType *>(
-      exec_ctx->arena.Allocate((a.len) * sizeof(typename ListType::CElementType)));
-  result.len = a.len;
-  memcpy(result.data, a.data, a.len * sizeof(typename ListType::CElementType));
-  auto *numeric_end = PartitionNaNsLast(result);
-  std::sort(result.data, numeric_end, std::greater<typename ListType::CElementType>());
-  return result;
+  auto *exec_ctx = static_cast<ExecContext *>(exec_context);
+  auto *indices = reinterpret_cast<uint64_t *>(exec_ctx->arena.Allocate(keys.len * sizeof(uint64_t)));
+  std::iota(indices, indices + keys.len, uint64_t{0});
+  std::sort(indices, indices + keys.len, [keys](uint64_t lhs, uint64_t rhs) {
+    if (SortKeyLess<Descending>(keys.data[lhs], keys.data[rhs])) {
+      return true;
+    }
+    if (SortKeyLess<Descending>(keys.data[rhs], keys.data[lhs])) {
+      return false;
+    }
+    return lhs < rhs;
+  });
+  return {indices, keys.len};
+}
+
+template <typename ListType, bool Descending>
+U64ListStruct ArgSortWithOrder(ListType keys, U64ListStruct order, void *exec_context) {
+  if (order.len == 0) {
+    return {nullptr, 0};
+  }
+  auto *exec_ctx = static_cast<ExecContext *>(exec_context);
+  // Validate the complete input before the comparator can access any key.
+  for (uint64_t i = 0; i < order.len; ++i) {
+    if (order.data[i] >= keys.len) {
+      exec_ctx->AddError(std::string(Descending ? "ArgSortDesc" : "ArgSortAsc") +
+                         ": order index out of range at position " + std::to_string(i) +
+                         ", index: " + std::to_string(order.data[i]) + ", keys len: " + std::to_string(keys.len));
+      return {nullptr, 0};
+    }
+  }
+  auto *indices = reinterpret_cast<uint64_t *>(exec_ctx->arena.Allocate(order.len * sizeof(uint64_t)));
+  memcpy(indices, order.data, order.len * sizeof(uint64_t));
+  // Preserve earlier sorts within equal keys, enabling least-significant-key-first sorting.
+  std::stable_sort(indices, indices + order.len, [keys](uint64_t lhs, uint64_t rhs) {
+    return SortKeyLess<Descending>(keys.data[lhs], keys.data[rhs]);
+  });
+  return {indices, order.len};
 }
 
 llvm::Value *CallBuiltinTruncateFunction(const FunctionSignature & /*sign*/,
@@ -471,68 +507,39 @@ Status InitLenFunc(FunctionRegistry *reg) {
   return Status::OK();
 }
 
-Status InitSortFunc(FunctionRegistry *reg) {
+template <typename ListType>
+Status InitSortForType(FunctionRegistry *reg, ValueType list_type) {
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {list_type}, list_type),
+                                                         reinterpret_cast<void *>(Sort<ListType, false>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {list_type}, list_type),
+                                                         reinterpret_cast<void *>(Sort<ListType, true>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kU8List}, ValueType::kU8List),
-                                            reinterpret_cast<void *>(SortAsc<U8ListStruct>)));
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("ArgSortAsc", {list_type}, ValueType::kU64List),
+                                            reinterpret_cast<void *>(ArgSort<ListType, false>)));
   JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kU16List}, ValueType::kU16List),
-                                            reinterpret_cast<void *>(SortAsc<U16ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kU32List}, ValueType::kU32List),
-                                            reinterpret_cast<void *>(SortAsc<U32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kU64List}, ValueType::kU64List),
-                                            reinterpret_cast<void *>(SortAsc<U64ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kI8List}, ValueType::kI8List),
-                                            reinterpret_cast<void *>(SortAsc<I8ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kI16List}, ValueType::kI16List),
-                                            reinterpret_cast<void *>(SortAsc<I16ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kI32List}, ValueType::kI32List),
-                                            reinterpret_cast<void *>(SortAsc<I32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kI64List}, ValueType::kI64List),
-                                            reinterpret_cast<void *>(SortAsc<I64ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kF32List}, ValueType::kF32List),
-                                            reinterpret_cast<void *>(SortAsc<F32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortAsc", {ValueType::kF64List}, ValueType::kF64List),
-                                            reinterpret_cast<void *>(SortAsc<F64ListStruct>)));
+      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("ArgSortDesc", {list_type}, ValueType::kU64List),
+                                            reinterpret_cast<void *>(ArgSort<ListType, true>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("ArgSortAsc", {list_type, ValueType::kU64List}, ValueType::kU64List),
+      reinterpret_cast<void *>(ArgSortWithOrder<ListType, false>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("ArgSortDesc", {list_type, ValueType::kU64List}, ValueType::kU64List),
+      reinterpret_cast<void *>(ArgSortWithOrder<ListType, true>)));
+  return Status::OK();
+}
 
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kU8List}, ValueType::kU8List),
-                                            reinterpret_cast<void *>(SortDesc<U8ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kU16List}, ValueType::kU16List),
-                                            reinterpret_cast<void *>(SortDesc<U16ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kU32List}, ValueType::kU32List),
-                                            reinterpret_cast<void *>(SortDesc<U32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kU64List}, ValueType::kU64List),
-                                            reinterpret_cast<void *>(SortDesc<U64ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kI8List}, ValueType::kI8List),
-                                            reinterpret_cast<void *>(SortDesc<I8ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kI16List}, ValueType::kI16List),
-                                            reinterpret_cast<void *>(SortDesc<I16ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kI32List}, ValueType::kI32List),
-                                            reinterpret_cast<void *>(SortDesc<I32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kI64List}, ValueType::kI64List),
-                                            reinterpret_cast<void *>(SortDesc<I64ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kF32List}, ValueType::kF32List),
-                                            reinterpret_cast<void *>(SortDesc<F32ListStruct>)));
-  JF_RETURN_NOT_OK(
-      reg->RegisterReadOnlyCFuncWithExecCtx(FunctionSignature("SortDesc", {ValueType::kF64List}, ValueType::kF64List),
-                                            reinterpret_cast<void *>(SortDesc<F64ListStruct>)));
+Status InitSortFunc(FunctionRegistry *reg) {
+  JF_RETURN_NOT_OK(InitSortForType<U8ListStruct>(reg, ValueType::kU8List));
+  JF_RETURN_NOT_OK(InitSortForType<U16ListStruct>(reg, ValueType::kU16List));
+  JF_RETURN_NOT_OK(InitSortForType<U32ListStruct>(reg, ValueType::kU32List));
+  JF_RETURN_NOT_OK(InitSortForType<U64ListStruct>(reg, ValueType::kU64List));
+  JF_RETURN_NOT_OK(InitSortForType<I8ListStruct>(reg, ValueType::kI8List));
+  JF_RETURN_NOT_OK(InitSortForType<I16ListStruct>(reg, ValueType::kI16List));
+  JF_RETURN_NOT_OK(InitSortForType<I32ListStruct>(reg, ValueType::kI32List));
+  JF_RETURN_NOT_OK(InitSortForType<I64ListStruct>(reg, ValueType::kI64List));
+  JF_RETURN_NOT_OK(InitSortForType<F32ListStruct>(reg, ValueType::kF32List));
+  JF_RETURN_NOT_OK(InitSortForType<F64ListStruct>(reg, ValueType::kF64List));
+  JF_RETURN_NOT_OK(InitSortForType<StringListStruct>(reg, ValueType::kStringList));
   return Status::OK();
 }
 

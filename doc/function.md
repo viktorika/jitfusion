@@ -32,6 +32,7 @@ see [Custom LLVM Codegen](../README.md#custom-llvm-codegen).
 * [Lists and reductions](#list-type-functions)
 * [Grouping](#grouping)
 * [Element access](#getat), [unique values](#unique), and [sorting](#sortasc)
+* [Sorting indices](#argsortasc) and [multiple sort keys](#multiple-sort-keys)
 * [List arithmetic](#listadd)
 * [Bitmaps and filtering](#bitmap-format)
 * [List casts](#listcast)
@@ -45,7 +46,7 @@ Group IDs use `u64`: `GroupIndex` returns `u64list`, and all other `Group*`
 functions accept `u64list` group IDs. Explicit `u32list` group IDs must be
 converted to `u64list`.
 Position-index lists (`ListLookupIndex`, `ListCompactPositions`,
-`ListCompactIndex`, `ListGather`, `Bucketize`) use `u64` elements.
+`ListCompactIndex`, `ListGather`, `Bucketize`, `ArgSortAsc`, `ArgSortDesc`) use `u64` elements.
 Explicit `u32list` positions must be converted with `CastU64List`.
 Scalar `Find`/`FindSorted` return `u64`; they and `ListLookupIndex` share
 `FindMiss()` (`UINT64_MAX`) as their miss sentinel. `UINT32_MAX` is a
@@ -853,6 +854,13 @@ Return the sorted list in ascending order.
 
 For floating-point lists, non-NaN values are sorted in ascending order and all NaNs are placed at the end. No elements are removed. The sort is not stable, so the relative order of NaNs and other equivalent values (including +0 and -0) is not guaranteed.
 
+Strings use case-sensitive lexicographic byte order, matching `StringCmp`
+and `FindSorted`. Empty strings come first, and embedded zero bytes participate
+in comparisons; strings do not need to be zero-terminated. This is not locale
+collation or natural-number ordering. The result copies the string descriptors
+and borrows their character data for the current execution. `RetType` results
+own their strings as usual. The input list is not modified.
+
     u8list  SortAsc(u8list unsorted)
     u16list SortAsc(u16list unsorted)
     u32list SortAsc(u32list unsorted)
@@ -863,11 +871,15 @@ For floating-point lists, non-NaN values are sorted in ascending order and all N
     i64list SortAsc(i64list unsorted)
     f32list SortAsc(f32list unsorted)
     f64list SortAsc(f64list unsorted)
+    stringlist SortAsc(stringlist unsorted)
 
 ## SortDesc
 Return the sorted list in descending order.
 
 For floating-point lists, non-NaN values are sorted in descending order and all NaNs are placed at the end, just as in SortAsc. No elements are removed. The sort is not stable, so the relative order of NaNs and other equivalent values (including +0 and -0) is not guaranteed.
+
+Strings use the reverse of `SortAsc`'s byte order, with empty strings last.
+String ownership and input immutability follow `SortAsc`.
 
     u8list  SortDesc(u8list unsorted)
     u16list SortDesc(u16list unsorted)
@@ -879,6 +891,85 @@ For floating-point lists, non-NaN values are sorted in descending order and all 
     i64list SortDesc(i64list unsorted)
     f32list SortDesc(f32list unsorted)
     f64list SortDesc(f64list unsorted)
+    stringlist SortDesc(stringlist unsorted)
+
+## ArgSortAsc
+
+Return the original zero-based row indices in ascending key order. For example,
+`ArgSortAsc([20, 10, 20])` returns `[1u64, 0u64, 2u64]`. This is a sorted
+sequence of row positions, not a rank per input row. Use `ListGather` with the
+same indices to reorder any number of associated columns.
+
+    u64list ArgSortAsc(TList keys)
+    u64list ArgSortAsc(TList keys, u64list order)
+
+Both signatures support `TList` = `u8list`, `u16list`, `u32list`, `u64list`,
+`i8list`, `i16list`, `i32list`, `i64list`, `f32list`, `f64list`, or `stringlist`.
+Keys are compared in their original type, preserving the full precision of
+64-bit integers. Strings follow `SortAsc`'s byte order. Floating-point NaNs
+always come last; all NaNs are equivalent keys, and +0 / -0 are equivalent.
+
+The one-argument form returns `keys.len` indices. Equal keys retain their
+original row order. Empty keys produce an empty list.
+
+The two-argument form sorts a copy of `order` by `keys[order[i]]`. Equal keys
+retain their order in the supplied index list, allowing earlier sorts to be
+preserved as secondary keys. Returned indices still refer to original rows.
+The result length is `order.len`; subsets and repeated indices are allowed,
+and an empty `order` produces an empty list. `keys` and `order` are not modified.
+Every supplied index must be less than `keys.len`, including when `order`
+contains only one element. An invalid index records an execution error and
+returns an empty list; `Execute` reports a `RuntimeError`. Position lists must
+be `u64list`, with no implicit conversion from `u32list`.
+
+For example:
+
+```text
+scores = [0.8, 0.9, 0.8];
+ids = [101, 102, 103];
+order = ArgSortDesc(scores);                 // [1u64, 0u64, 2u64]
+ListGather(ids, order, -1);                  // [102, 101, 103]
+```
+
+## ArgSortDesc
+
+Return the original row indices in descending key order. Supports the same
+list types and index-list rules as `ArgSortAsc`:
+
+    u64list ArgSortDesc(TList keys)
+    u64list ArgSortDesc(TList keys, u64list order)
+
+Equal keys retain original row order in the one-argument form and supplied
+index order in the two-argument form. NaNs remain last in descending order
+as well. For example, `ArgSortDesc([20, 10, 20])` returns
+`[0u64, 2u64, 1u64]`.
+
+### Multiple sort keys
+
+Sort the least significant key first, then apply the two-argument forms in
+increasing priority. The final pass sorts the primary key, preserving all
+previously established secondary-key ordering within primary-key ties.
+Each key can have a different type and direction:
+
+```text
+category = ["b", "a", "a", "a", "b", "a"];
+score = [9.0, 8.0, 9.0, 9.0, 9.0, 9.0];
+name = ["z", "m", "z", "a", "a", "a"];
+ids = [100, 101, 102, 103, 104, 105];
+
+// Primary: category ascending; secondary: score descending; tertiary: name ascending.
+order = ArgSortAsc(name);
+order = ArgSortDesc(score, order);
+order = ArgSortAsc(category, order);          // [3u64, 5u64, 2u64, 1u64, 4u64, 0u64]
+ListGather(ids, order, -1);                   // [103, 105, 102, 101, 104, 100]
+```
+
+Columns must describe the same original rows. Start with a full key list for
+a full-row sort, or supply a subset of original row indices when sorting a
+subset. All-key ties retain original row order (or the initial subset order).
+Each key causes a separate sorting pass and allocates a new `u64list` in the
+execution arena. The two-argument form uses stable sorting, which may also
+allocate temporary memory. It does not combine multiple keys into one pass.
 
 ## Truncate
 Return the truncated list.
