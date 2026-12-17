@@ -1,8 +1,8 @@
 /*
  * @Author: victorika
  * @Date: 2026-12-17 16:06:00
- * @Last Modified by:   victorika
- * @Last Modified time: 2026-12-17 16:06:00
+ * @Last Modified by: victorika
+ * @Last Modified time: 2026-12-17 16:06:49
  */
 #include <cstdint>
 #include <limits>
@@ -95,7 +95,7 @@ uint64_t LoadSliceOffset(void* input) { return static_cast<SliceInput*>(input)->
 uint64_t LoadSliceLength(void* input) { return static_cast<SliceInput*>(input)->length; }
 uint8_t CheckSliceView(I32ListStruct slice, void* input) {
   const auto& expected = *static_cast<SliceInput*>(input);
-  return slice.data == expected.expected_data && slice.len == expected.expected_len;
+  return static_cast<uint8_t>(slice.data == expected.expected_data && slice.len == expected.expected_len);
 }
 
 std::unique_ptr<ExecNode> LoadSliceArgument(const char* name) {
