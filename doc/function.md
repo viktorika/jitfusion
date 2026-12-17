@@ -30,6 +30,7 @@ see [Custom LLVM Codegen](../README.md#custom-llvm-codegen).
 * [Basic numeric functions](#basic-type-functions)
 * [String functions](#string-functions)
 * [Lists and reductions](#list-type-functions)
+* [List slices](#listslice)
 * [Grouping](#grouping)
 * [Element access](#getat), [unique values](#unique), and [sorting](#sortasc)
 * [Sorting indices](#argsortasc) and [multiple sort keys](#multiple-sort-keys)
@@ -39,8 +40,8 @@ see [Custom LLVM Codegen](../README.md#custom-llvm-codegen).
 * [Lookups and gathering](#listlookupindex)
 * [Bucketization](#bucketize)
 
-String/list `len` fields and length/count results use `u64`. `GetAt` and
-`Truncate` accept `u64` positions/lengths and retain their `u32` overloads.
+String/list `len` fields and length/count results use `u64`. `GetAt`,
+`Truncate`, and `ListSlice` accept `u64` positions/lengths and also support `u32`.
 `Group*` kernels and `FilterByBitmap` also retain `u32` count overloads.
 Group IDs use `u64`: `GroupIndex` returns `u64list`, and all other `Group*`
 functions accept `u64list` group IDs. Explicit `u32list` group IDs must be
@@ -985,6 +986,39 @@ Return the truncated list.
     f32list    Truncate(f32list src, u64 trunc_num)
     f64list    Truncate(f64list src, u64 trunc_num)
     stringlist Truncate(stringlist src, u64 trunc_num)
+
+## ListSlice
+
+Return a contiguous portion of a list, starting at zero-based `offset` and
+containing up to `length` elements. The third argument is a count, not an end
+index. The result has the same list type as the input.
+
+    TList ListSlice(TList src, u64 offset, u64 length)
+
+Supports `TList` = `u8list`, `u16list`, `u32list`, `u64list`, `i8list`, `i16list`,
+`i32list`, `i64list`, `f32list`, `f64list`, or `stringlist`. Each of `offset`
+and `length` independently accepts `u32` or `u64`; use explicit unsigned
+literals or casts because signed integers are not implicitly converted.
+
+An empty input, zero `length`, or `offset >= src.len` produces an empty list.
+If `length` exceeds the number of remaining elements, the result ends at the
+input's end. Oversized unsigned arguments, including `u64max`, are clamped
+without overflow or an execution error. Negative offsets and lengths are
+not supported.
+
+```text
+values = [10, 20, 30, 40, 50];
+ListSlice(values, 1u64, 3u64); // [20, 30, 40]
+ListSlice(values, 3u64, 9u64); // [40, 50]
+ListSlice(values, 5u64, 1u64); // empty i32list
+ListSlice(["a", "b", "c"], 1u32, 2u64); // ["b", "c"]
+```
+
+Slicing is an O(1) view operation: the registered C++ function adjusts the data
+pointer and length, with no allocation or copying of elements.
+Inputs are not modified. Intermediate slices borrow the input buffer and,
+for strings, its character data for the current execution. A boxed `RetType`
+result owns its elements and strings as usual.
 
 ## ListAdd
 Return a new list after adding a number to all elements in the list.
