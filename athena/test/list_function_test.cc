@@ -36,6 +36,66 @@ void CheckDocumentedListExample(const std::string& code, const RetType& expected
 
 }  // namespace
 
+TEST(ListFunctionTest, DocumentedMultiKeySortingExample) {
+  const std::string setup = R"(
+    category = ["b", "a", "a", "a", "b", "a"];
+    score = [9.0, 8.0, 9.0, 9.0, 9.0, 9.0];
+    name = ["z", "m", "z", "a", "a", "a"];
+    ids = [100, 101, 102, 103, 104, 105];
+    order = ArgSortAsc(name);
+    order = ArgSortDesc(score, order);
+    order = ArgSortAsc(category, order);
+  )";
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "order;", std::vector<uint64_t>{3, 5, 2, 1, 4, 0}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "ListGather(ids, order, -1);",
+                                                     std::vector<int32_t>{103, 105, 102, 101, 104, 100}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(setup + "ListGather(name, order, \"\");",
+                                                     std::vector<std::string>{"a", "a", "z", "m", "a", "z"}));
+}
+
+TEST(ListFunctionTest, ArgSortSupportsNestedCallsSubsetsAndConditionalExpressions) {
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ArgSortAsc([2, 1, 2, 1], ArgSortDesc([10u64, 20u64, 30u64, 20u64]));", std::vector<uint64_t>{1, 3, 2, 0}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("ArgSortDesc([10, 30, 20], [0u64, 2u64]);", std::vector<uint64_t>{2, 0}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ArgSortAsc([\"b\", \"a\", \"b\"], if(true, [2u64, 0u64, 1u64], [0u64]));", std::vector<uint64_t>{1, 2, 0}));
+}
+
+TEST(ListFunctionTest, StringSortingWorksThroughDSL) {
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample("SortAsc([\"b\", \"\", \"aa\", \"a\"]);",
+                                                     std::vector<std::string>{"", "a", "aa", "b"}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample("SortDesc([\"b\", \"\", \"aa\", \"a\"]);",
+                                                     std::vector<std::string>{"b", "aa", "a", ""}));
+}
+
+TEST(ListFunctionTest, ArgSortInvalidIndicesReturnRuntimeErrorsAndContextCanBeReused) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* name : {"ArgSortAsc", "ArgSortDesc"}) {
+    SCOPED_TRACE(name);
+    AthenaExpression expression;
+    auto status = expression.Compile(std::string(name) + "([10, 20], [1u64, 4294967296u64]);", registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    athena::ExecContext context(4096);
+    RetType result;
+    status = expression.Execute(context, nullptr, &result);
+    EXPECT_FALSE(status.ok());
+    EXPECT_NE(status.ToString().find("order index out of range"), std::string::npos) << status.ToString();
+    EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
+    ASSERT_TRUE(expression.Compile(std::string(name) + "([10, 20]);", registry).ok());
+    ASSERT_TRUE(expression.Execute(context, nullptr, &result).ok());
+  }
+}
+
+TEST(ListFunctionTest, ArgSortRejectsNonPositionIndexTypes) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  AthenaExpression expression;
+  EXPECT_FALSE(expression.Compile("ArgSortAsc([10, 20], [0u32, 1u32]);", registry).ok());
+  EXPECT_FALSE(expression.Compile("ArgSortDesc([10, 20], 0u64);", registry).ok());
+}
+
 TEST(ListFunctionTest, DocumentedGroupingExample) {
   const std::string setup = R"(
     keys = ["a", "b", "a"];
