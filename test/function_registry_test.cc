@@ -11,14 +11,23 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "exec_engine.h"
 #include "exec_node.h"
 #include "gtest/gtest.h"
 #include "ir_codegen_context.h"
+#include "llvm/ExecutionEngine/Orc/LLJIT.h"
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/IR/Type.h"
+#include "llvm/Support/Error.h"
+#include "llvm/Support/TargetSelect.h"
 #include "type.h"
 
 namespace jitfusion {
@@ -145,6 +154,140 @@ TEST_F(FunctionRegistryTest, CompatibleOverrideUpdatesCallbackAndAttributes) {
   EXPECT_TRUE(static_cast<bool>(function.func_attr_setter));
   ASSERT_NO_FATAL_FAILURE(CheckRegisteredFunction(ValueType::kI32, reinterpret_cast<void*>(AlternateSum)));
   ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+}
+
+TEST_F(FunctionRegistryTest, AttributesApplyOnlyToPhysicalCDeclarations) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  const FunctionSignature definition_signature("defined_sum", {ValueType::kI32, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(definition_signature, reinterpret_cast<void*>(Sum)).ok());
+  const FunctionSignature context_signature("context_sum", {ValueType::kI32, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(
+      registry_->RegisterReadOnlyCFuncWithExecCtx(context_signature, reinterpret_cast<void*>(SumWithContext)).ok());
+  const FunctionSignature physical_signature("context_sum", {ValueType::kI32, ValueType::kI32, ValueType::kPtr},
+                                             ValueType::kI32);
+
+  llvm::LLVMContext context;
+  llvm::Module module("c_function_attributes", context);
+  auto* int_type = llvm::Type::getInt32Ty(context);
+  auto* type = llvm::FunctionType::get(int_type, {int_type, int_type}, false);
+  auto declare = [&](const std::string& name, llvm::FunctionType* function_type) {
+    return llvm::Function::Create(function_type, llvm::Function::ExternalLinkage, name, module);
+  };
+  auto* function = declare(signature.ToString(), type);
+  auto* unknown = declare("unregistered_sum", type);
+  auto* natural_context = declare(context_signature.ToString(), type);
+  auto* context_type =
+      llvm::FunctionType::get(int_type, {int_type, int_type, llvm::PointerType::getUnqual(context)}, false);
+  auto* physical_context = declare(physical_signature.ToString(), context_type);
+  auto* definition = declare(definition_signature.ToString(), type);
+  llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "entry", definition));
+  builder.CreateRet(builder.getInt32(0));
+
+  ASSERT_TRUE(registry_->SetCFuncAttr(&module).ok());
+  EXPECT_TRUE(function->onlyReadsMemory());
+  EXPECT_TRUE(function->doesNotThrow());
+  EXPECT_TRUE(physical_context->onlyReadsMemory());
+  EXPECT_TRUE(physical_context->doesNotThrow());
+  for (auto* unchanged : {unknown, natural_context, definition}) {
+    EXPECT_FALSE(unchanged->onlyReadsMemory());
+    EXPECT_FALSE(unchanged->doesNotThrow());
+  }
+}
+
+TEST_F(FunctionRegistryTest, AttributeIndexTracksOverridesAndRemovesIntrinsicSymbols) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  const auto check_attributes = [&](bool expected_readonly, bool expected_commutative) {
+    llvm::LLVMContext context;
+    llvm::Module module("overridden_attributes", context);
+    auto* int_type = llvm::Type::getInt32Ty(context);
+    auto* type = llvm::FunctionType::get(int_type, {int_type, int_type}, false);
+    auto* function = llvm::Function::Create(type, llvm::Function::ExternalLinkage, signature.ToString(), module);
+    ASSERT_TRUE(registry_->SetCFuncAttr(&module).ok());
+    EXPECT_EQ(function->onlyReadsMemory(), expected_readonly);
+    EXPECT_EQ(function->doesNotThrow(), expected_readonly);
+    EXPECT_EQ(function->hasFnAttribute(kCommutative), expected_commutative);
+  };
+  ASSERT_NO_FATAL_FAILURE(check_attributes(true, false));
+  ASSERT_TRUE(registry_->RegisterCommutativeCFunc(signature, reinterpret_cast<void*>(AlternateSum), true).ok());
+  ASSERT_NO_FATAL_FAILURE(check_attributes(true, true));
+  auto emit = [](const auto&, const auto&, const auto& args, IRCodeGenContext& ctx) {
+    return ctx.builder.CreateAdd(args[0], args[1]);
+  };
+  ASSERT_TRUE(registry_->RegisterLLVMIntrinicFunc(signature, emit, true).ok());
+  ASSERT_NO_FATAL_FAILURE(check_attributes(false, false));
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum), true).ok());
+  ASSERT_NO_FATAL_FAILURE(check_attributes(true, false));
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+}
+
+TEST_F(FunctionRegistryTest, SymbolIndexSurvivesRegistryGrowthAndCopy) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  for (int i = 0; i < 2048; ++i) {
+    const FunctionSignature extra("unused_sum_" + std::to_string(i), {ValueType::kI32, ValueType::kI32},
+                                  ValueType::kI32);
+    ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(extra, reinterpret_cast<void*>(AlternateSum)).ok());
+  }
+  auto copied = std::make_unique<FunctionRegistry>(*registry_);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(signature, reinterpret_cast<void*>(AlternateSum), true).ok());
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{4}));
+  registry_ = std::move(copied);
+  ASSERT_NO_FATAL_FAILURE(CheckExecution(int32_t{3}));
+}
+
+TEST_F(FunctionRegistryTest, ModuleMappingIncludesOnlyUsedCDeclarations) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterInternalReadOnlyCFunc(signature, reinterpret_cast<void*>(Sum)).ok());
+  const FunctionSignature unused_signature("unused_sum", {ValueType::kI32, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(unused_signature, reinterpret_cast<void*>(AlternateSum)).ok());
+  const FunctionSignature definition_signature("defined_sum", {ValueType::kI32, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFunc(definition_signature, reinterpret_cast<void*>(Sum)).ok());
+  ASSERT_FALSE(llvm::InitializeNativeTarget());
+  ASSERT_FALSE(llvm::InitializeNativeTargetAsmPrinter());
+  auto jit = llvm::orc::LLJITBuilder().create();
+  ASSERT_TRUE(static_cast<bool>(jit)) << llvm::toString(jit.takeError());
+  llvm::LLVMContext context;
+  llvm::Module module("required_c_functions", context);
+  auto* int_type = llvm::Type::getInt32Ty(context);
+  auto* type = llvm::FunctionType::get(int_type, {int_type, int_type}, false);
+  auto* function = llvm::Function::Create(type, llvm::Function::ExternalLinkage, signature.ToString(), module);
+  llvm::Function::Create(type, llvm::Function::ExternalLinkage, unused_signature.ToString(), module);
+  auto* definition =
+      llvm::Function::Create(type, llvm::Function::ExternalLinkage, definition_signature.ToString(), module);
+  llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "entry", definition));
+  builder.CreateRet(builder.CreateCall(function, {definition->getArg(0), definition->getArg(1)}));
+  ASSERT_TRUE(registry_->MappingToJIT(jit->get(), module).ok());
+  auto address = (*jit)->lookup(signature.ToString());
+  ASSERT_TRUE(static_cast<bool>(address)) << llvm::toString(address.takeError());
+  EXPECT_EQ(address->toPtr<void*>(), reinterpret_cast<void*>(Sum));
+  for (const auto& name : {unused_signature.ToString(), definition_signature.ToString()}) {
+    auto missing = (*jit)->lookup(name);
+    EXPECT_FALSE(static_cast<bool>(missing));
+    llvm::consumeError(missing.takeError());
+  }
+}
+
+TEST_F(FunctionRegistryTest, AllSymbolMappingIncludesPhysicalContextAndInternalFunctions) {
+  const auto signature = SumSignature(ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterReadOnlyCFuncWithExecCtx(signature, reinterpret_cast<void*>(SumWithContext)).ok());
+  const FunctionSignature internal_signature("__internal_sum", {ValueType::kI32, ValueType::kI32}, ValueType::kI32);
+  ASSERT_TRUE(registry_->RegisterInternalReadOnlyCFunc(internal_signature, reinterpret_cast<void*>(Sum)).ok());
+  ASSERT_FALSE(llvm::InitializeNativeTarget());
+  ASSERT_FALSE(llvm::InitializeNativeTargetAsmPrinter());
+  auto jit = llvm::orc::LLJITBuilder().create();
+  ASSERT_TRUE(static_cast<bool>(jit)) << llvm::toString(jit.takeError());
+  ASSERT_TRUE(registry_->MappingToJIT(jit->get()).ok());
+  auto physical = (*jit)->lookup(SumSignature(ValueType::kI32, true).ToString());
+  ASSERT_TRUE(static_cast<bool>(physical)) << llvm::toString(physical.takeError());
+  EXPECT_EQ(physical->toPtr<void*>(), reinterpret_cast<void*>(SumWithContext));
+  auto internal = (*jit)->lookup(internal_signature.ToString());
+  ASSERT_TRUE(static_cast<bool>(internal)) << llvm::toString(internal.takeError());
+  EXPECT_EQ(internal->toPtr<void*>(), reinterpret_cast<void*>(Sum));
+  auto natural = (*jit)->lookup(signature.ToString());
+  EXPECT_FALSE(static_cast<bool>(natural));
+  llvm::consumeError(natural.takeError());
 }
 
 TEST_F(FunctionRegistryTest, OverrideCanChangeFunctionKindInBothDirections) {

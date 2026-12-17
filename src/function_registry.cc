@@ -5,15 +5,26 @@
  * @Last Modified time: 2026-12-11 14:56:30
  */
 #include "function_registry.h"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <sstream>
+#include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
 #include "function/function_init.h"
-#include "llvm/ADT/StringSet.h"
 #include "llvm/ExecutionEngine/JITSymbol.h"
+#include "llvm/ExecutionEngine/Orc/Core.h"
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
+#include "llvm/ExecutionEngine/Orc/Mangling.h"
+#include "llvm/ExecutionEngine/Orc/Shared/ExecutorAddress.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Object/ObjectFile.h"
+#include "llvm/Object/SymbolicFile.h"
+#include "llvm/Support/Error.h"
 #include "status.h"
 #include "type.h"
 
@@ -65,6 +76,16 @@ struct StoreFunctionSetter {
     f->setOnlyAccessesArgMemory();
   }
 };
+
+Status DefineSymbols(llvm::orc::LLJIT* jit, llvm::orc::SymbolMap symbols) {
+  if (symbols.empty()) {
+    return Status::OK();
+  }
+  if (auto err = jit->getMainJITDylib().define(absoluteSymbols(std::move(symbols)))) {
+    return Status::RuntimeError("Failed to define symbol in JIT: ", llvm::toString(std::move(err)));
+  }
+  return Status::OK();
+}
 
 Status CheckOverride(const FunctionSignature& sign, const FunctionStructure& replacement,
                      const FunctionSignature& existing_sign, const FunctionStructure& existing, bool allow_override) {
@@ -139,6 +160,12 @@ Status FunctionRegistry::RegisterFunc(const FunctionSignature& func_sign, Functi
   if (!inserted) {
     JF_RETURN_NOT_OK(CheckOverride(func_sign, func_struct, iter->first, iter->second, allow_override));
     iter->second = std::move(func_struct);
+  }
+  const auto& registered = iter->second;
+  if (registered.func_type == FunctionType::kCFunc && !registered.needs_exec_ctx) {
+    symbol2cfuncstruct_.insert_or_assign(iter->first.ToString(), registered);
+  } else if (!inserted) {
+    symbol2cfuncstruct_.erase(iter->first.ToString());
   }
   return Status::OK();
 }
@@ -263,37 +290,46 @@ Status FunctionRegistry::GetFuncBySign(FunctionSignature& func_sign, FunctionStr
 }
 
 Status FunctionRegistry::SetCFuncAttr(llvm::Module* m) {
-  for (const auto& [sign, fc] : signature2funcstruct_) {
-    if (FunctionType::kLLVMIntrinicFunc == fc.func_type) {
+  for (auto& func : *m) {
+    if (!func.isDeclaration()) {
       continue;
     }
-    if (fc.needs_exec_ctx) {
-      continue;
-    }
-    auto* func = m->getFunction(sign.ToString());
-    if (func == nullptr) {
-      continue;
-    }
-    if (fc.func_attr_setter) {
-      fc.func_attr_setter(m, func);
+    auto iter = symbol2cfuncstruct_.find(func.getName().str());
+    if (iter != symbol2cfuncstruct_.end() && iter->second.func_attr_setter) {
+      iter->second.func_attr_setter(m, &func);
     }
   }
   return Status::OK();
 }
 
 Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit) {
-  return MappingToJIT(jit, [](llvm::StringRef) { return true; });
+  llvm::orc::SymbolMap symbols;
+  llvm::orc::MangleAndInterner mangle(jit->getExecutionSession(), jit->getDataLayout());
+  for (const auto& [name, fc] : symbol2cfuncstruct_) {
+    symbols.try_emplace(mangle(name), llvm::orc::ExecutorAddr::fromPtr(fc.c_func_ptr), llvm::JITSymbolFlags::Exported);
+  }
+  return DefineSymbols(jit, std::move(symbols));
 }
 
 Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const llvm::Module& module) {
-  return MappingToJIT(jit, [&module](llvm::StringRef name) {
-    const auto* function = module.getFunction(name);
-    return function != nullptr && function->isDeclaration() && !function->use_empty();
-  });
+  llvm::orc::SymbolMap symbols;
+  llvm::orc::MangleAndInterner mangle(jit->getExecutionSession(), jit->getDataLayout());
+  for (const auto& func : module) {
+    if (!func.isDeclaration() || func.use_empty()) {
+      continue;
+    }
+    auto iter = symbol2cfuncstruct_.find(func.getName().str());
+    if (iter != symbol2cfuncstruct_.end()) {
+      symbols.try_emplace(mangle(func.getName()), llvm::orc::ExecutorAddr::fromPtr(iter->second.c_func_ptr),
+                          llvm::JITSymbolFlags::Exported);
+    }
+  }
+  return DefineSymbols(jit, std::move(symbols));
 }
 
 Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const llvm::object::ObjectFile& object) {
-  llvm::StringSet<> undefined_symbols;
+  llvm::orc::SymbolMap symbols;
+  const char prefix = jit->getDataLayout().getGlobalPrefix();
   for (const auto& symbol : object.symbols()) {
     auto flags = symbol.getFlags();
     if (!flags) {
@@ -308,38 +344,21 @@ Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const llvm::object:
       return Status::RuntimeError("LoadCompiled: failed to read object symbol name: ",
                                   llvm::toString(name.takeError()));
     }
-    undefined_symbols.insert(*name);
-  }
-  return MappingToJIT(
-      jit, [&undefined_symbols, jit](llvm::StringRef name) { return undefined_symbols.contains(jit->mangle(name)); });
-}
-
-Status FunctionRegistry::MappingToJIT(llvm::orc::LLJIT* jit, const std::function<bool(llvm::StringRef)>& is_required) {
-  auto symbols = llvm::orc::SymbolMap();
-  llvm::orc::MangleAndInterner mangle(jit->getExecutionSession(), jit->getDataLayout());
-  auto& mainjd = jit->getMainJITDylib();
-  for (const auto& [sign, fc] : signature2funcstruct_) {
-    if (FunctionType::kLLVMIntrinicFunc == fc.func_type) {
-      continue;
+    // Object names are already mangled; strip the target prefix for registry lookup.
+    llvm::StringRef lookup_name = *name;
+    if (prefix != '\0') {
+      if (lookup_name.empty() || lookup_name.front() != prefix) {
+        continue;
+      }
+      lookup_name = lookup_name.drop_front();
     }
-    if (fc.needs_exec_ctx) {
-      continue;
+    auto iter = symbol2cfuncstruct_.find(lookup_name.str());
+    if (iter != symbol2cfuncstruct_.end()) {
+      symbols.try_emplace(jit->getExecutionSession().intern(*name),
+                          llvm::orc::ExecutorAddr::fromPtr(iter->second.c_func_ptr), llvm::JITSymbolFlags::Exported);
     }
-    auto name = sign.ToString();
-    // Filter before interning so unused names do not stay in the JIT's symbol pool.
-    if (!is_required(name)) {
-      continue;
-    }
-    auto function_a_address = llvm::orc::ExecutorAddr::fromPtr(fc.c_func_ptr);
-    symbols.try_emplace(mangle(name), function_a_address, llvm::JITSymbolFlags::Exported);
   }
-  if (symbols.empty()) {
-    return Status::OK();
-  }
-  if (auto err = mainjd.define(absoluteSymbols(std::move(symbols)))) {
-    return Status::RuntimeError("Failed to define symbol in JIT: ", llvm::toString(std::move(err)));
-  }
-  return Status::OK();
+  return DefineSymbols(jit, std::move(symbols));
 }
 
 Status FunctionRegistry::Init() {
