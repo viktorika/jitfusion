@@ -375,6 +375,33 @@ TEST(SaveLoadTest, ReadOnlyCFuncResolvesOnLoadSideRegistry) {
   EXPECT_EQ(std::get<int32_t>(r), 130);
 }
 
+TEST(SaveLoadTest, IntrinsicOverrideDoesNotResolveOldCSymbolOnLoad) {
+  auto registry = MakeRegistryWithExecCtxValue();
+  auto node = MakeExecCtxValueCall(true);
+  ExecEngine source(SaveCapableOption());
+  ASSERT_TRUE(source.Compile(node, registry).ok());
+  std::string blob;
+  ASSERT_TRUE(source.SaveCompiled(&blob).ok());
+
+  const FunctionSignature physical_signature("ctx_value", {ValueType::kI32, ValueType::kPtr}, ValueType::kI32);
+  auto emit = [](const auto&, const auto&, const auto&, IRCodeGenContext& ctx) -> llvm::Value* {
+    return ctx.builder.getInt32(7);
+  };
+  ASSERT_TRUE(registry->RegisterLLVMIntrinicFunc(physical_signature, emit, true).ok());
+  ExecEngine loaded;
+  EXPECT_FALSE(loaded.LoadCompiled(blob, registry).ok());
+  ASSERT_TRUE(loaded.Compile(node, registry).ok());
+  RetType result;
+  ASSERT_TRUE(loaded.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 7);
+
+  ASSERT_TRUE(
+      registry->RegisterReadOnlyCFunc(physical_signature, reinterpret_cast<void*>(ValueWithExecCtx), true).ok());
+  ASSERT_TRUE(loaded.LoadCompiled(blob, registry).ok());
+  ASSERT_TRUE(loaded.Execute(nullptr, &result).ok());
+  EXPECT_EQ(std::get<int32_t>(result), 42);
+}
+
 TEST(SaveLoadTest, ImplicitExecContextRoundTrip) {
   auto reg = MakeRegistryWithExecCtxValue();
   auto node = MakeExecCtxValueCall(false);

@@ -158,13 +158,14 @@ class FunctionRegistry {
   };
 
   std::unordered_map<FunctionSignature, FunctionStructure, KeyHash, KeyEquals> signature2funcstruct_;
+  // Physical C symbols only; owned entries remain valid when the registry is copied.
+  std::unordered_map<std::string, FunctionStructure> symbol2cfuncstruct_;
 
   friend FunctionRegistryFactory;
 
   Status Init();
   Status RegisterCFuncWithExecCtx(const FunctionSignature &func_sign, FunctionStructure func_struct,
                                   bool allow_override);
-  Status MappingToJIT(llvm::orc::LLJIT *jit, const std::function<bool(llvm::StringRef)> &is_required);
 };
 
 class FunctionRegistryFactory {
