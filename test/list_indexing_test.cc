@@ -4,10 +4,12 @@
  * @Last Modified by: victorika
  * @Last Modified time: 2026-12-15 12:43:35
  */
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "exec_engine.h"
@@ -95,6 +97,22 @@ RetType RunExpr(std::unique_ptr<ExecNode> root, Status* status_out = nullptr) {
     EXPECT_TRUE(st.ok());
   }
   return result;
+}
+
+template <typename T>
+void CheckFindSortedBatch(const std::vector<T>& keys, const std::vector<T>& values,
+                          const std::vector<uint64_t>& expected) {
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  auto node =
+      MakeFindSorted(std::make_unique<ConstantListValueNode>(keys), std::make_unique<ConstantListValueNode>(values));
+  ExecEngine engine;
+  auto status = engine.Compile(node, registry);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  RetType result;
+  status = engine.Execute(nullptr, &result);
+  ASSERT_TRUE(status.ok()) << status.ToString();
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), expected);
 }
 
 }  // namespace
@@ -705,6 +723,172 @@ TEST(ListIndexingTest, FindSortedStringMiss) {
   EXPECT_EQ(std::get<uint64_t>(result), std::numeric_limits<uint64_t>::max());
 }
 
+template <typename T>
+class ListFindSortedBatchTest : public ::testing::Test {
+ public:
+  static std::vector<T> Keys() {
+    if constexpr (std::is_same_v<T, std::string>) {
+      return {"b", "c", "c", "e"};
+    } else {
+      return {T(10), T(20), T(20), T(40)};
+    }
+  }
+
+  static std::vector<T> Queries() {
+    if constexpr (std::is_same_v<T, std::string>) {
+      return {"e", "c", "d", "c", "b", "a", "f"};
+    } else {
+      return {T(40), T(20), T(30), T(20), T(10), T(0), T(50)};
+    }
+  }
+};
+
+using FindSortedBatchTypes = ::testing::Types<uint8_t, uint16_t, uint32_t, uint64_t, int8_t, int16_t, int32_t, int64_t,
+                                              float, double, std::string>;
+TYPED_TEST_SUITE(ListFindSortedBatchTest, FindSortedBatchTypes);
+
+TYPED_TEST(ListFindSortedBatchTest, ReturnsFirstMatchAndPreservesQueryOrder) {
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(this->Keys(), this->Queries(), {3, 1, kMiss, 1, 0, kMiss, kMiss}));
+}
+
+TYPED_TEST(ListFindSortedBatchTest, HandlesEmptyInputsAndSingleKey) {
+  const std::vector<TypeParam> empty;
+  const auto keys = this->Keys();
+  const auto queries = this->Queries();
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(empty, queries, std::vector<uint64_t>(queries.size(), kMiss)));
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(keys, empty, {}));
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(empty, empty, {}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckFindSortedBatch(std::vector<TypeParam>{keys[1]}, queries, {kMiss, 0, kMiss, 0, kMiss, kMiss, kMiss}));
+}
+
+TEST(ListIndexingTest, FindSortedBatchMatchesLinearSearchForLargeSortedList) {
+  std::vector<int32_t> keys;
+  std::vector<int32_t> queries;
+  for (int32_t i = 0; i < 1024; ++i) {
+    keys.push_back(i * 2);
+    keys.push_back(i * 2);
+  }
+  for (int32_t i = 2050; i >= -2; --i) {
+    queries.push_back(i);
+  }
+  std::vector<uint64_t> expected;
+  for (int32_t value : queries) {
+    const auto it = std::find(keys.begin(), keys.end(), value);
+    expected.push_back(it == keys.end() ? kMiss : static_cast<uint64_t>(it - keys.begin()));
+  }
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(keys, queries, expected));
+}
+
+TEST(ListIndexingTest, FindSortedBatchPreservesFull64BitIntegerPrecision) {
+  const uint64_t high = uint64_t{1} << 63;
+  const uint64_t max = std::numeric_limits<uint64_t>::max();
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(std::vector<uint64_t>{high, high + 1, max},
+                                               std::vector<uint64_t>{max, high + 1, high - 1, high}, {2, 1, kMiss, 0}));
+  const int64_t min = std::numeric_limits<int64_t>::min();
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(std::vector<int64_t>{min, min + 1, -1, 0},
+                                               std::vector<int64_t>{-1, min + 1, min + 2, min}, {2, 1, kMiss, 0}));
+}
+
+TEST(ListIndexingTest, FindSortedBatchStringUsesLengthAwareOrdering) {
+  const std::string embedded("a\0b", 3);
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(std::vector<std::string>{"", "a", embedded, embedded, "aa", "b"},
+                                               std::vector<std::string>{"b", embedded, "", "a", "ab", "aa"},
+                                               {5, 2, 0, 1, kMiss, 4}));
+}
+
+template <typename T>
+class FloatFindSortedBatchTest : public ::testing::Test {};
+
+using FloatFindSortedBatchTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(FloatFindSortedBatchTest, FloatFindSortedBatchTypes);
+
+TYPED_TEST(FloatFindSortedBatchTest, NaNMissesSignedZerosMatchAndInfinitiesMatch) {
+  const TypeParam inf = std::numeric_limits<TypeParam>::infinity();
+  const TypeParam nan = std::numeric_limits<TypeParam>::quiet_NaN();
+  ASSERT_NO_FATAL_FAILURE(CheckFindSortedBatch(
+      std::vector<TypeParam>{-inf, -TypeParam(0), TypeParam(0), inf},
+      std::vector<TypeParam>{nan, inf, TypeParam(0), -inf, -TypeParam(0), TypeParam(1)}, {kMiss, 3, 1, 0, 1, kMiss}));
+}
+
+TEST(ListIndexingTest, FindSortedBatchRuntimeInputsAndContextCanBeReused) {
+  struct Input {
+    I32ListStruct keys;
+    I32ListStruct values;
+  };
+  auto load_keys = +[](void* input) { return static_cast<Input*>(input)->keys; };
+  auto load_values = +[](void* input) { return static_cast<Input*>(input)->values; };
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  ASSERT_TRUE(
+      registry
+          ->RegisterReadOnlyCFunc({"keys", {ValueType::kPtr}, ValueType::kI32List}, reinterpret_cast<void*>(load_keys))
+          .ok());
+  ASSERT_TRUE(registry
+                  ->RegisterReadOnlyCFunc({"values", {ValueType::kPtr}, ValueType::kI32List},
+                                          reinterpret_cast<void*>(load_values))
+                  .ok());
+  auto load = [](const char* name) -> std::unique_ptr<ExecNode> {
+    std::vector<std::unique_ptr<ExecNode>> args;
+    args.emplace_back(std::make_unique<EntryArgumentNode>());
+    return std::make_unique<FunctionNode>(name, std::move(args));
+  };
+  auto node = MakeFindSorted(load("keys"), load("values"));
+  ExecEngine engine;
+  ASSERT_TRUE(engine.Compile(node, registry).ok());
+  ExecContext context(4096);
+  RetType first;
+  RetType result;
+  Input input{{nullptr, 0}, {nullptr, 0}};
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_TRUE(std::get<std::vector<uint64_t>>(result).empty());
+  std::vector<int32_t> keys{10, 20, 20, 40};
+  std::vector<int32_t> values{40, 20, 30, 20};
+  input = {{keys.data(), keys.size()}, {values.data(), values.size()}};
+  ASSERT_TRUE(engine.Execute(context, &input, &first).ok());
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(first), (std::vector<uint64_t>{3, 1, kMiss, 1}));
+  EXPECT_EQ(keys, (std::vector<int32_t>{10, 20, 20, 40}));
+  EXPECT_EQ(values, (std::vector<int32_t>{40, 20, 30, 20}));
+  input.keys = {nullptr, 0};
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), std::vector<uint64_t>(values.size(), kMiss));
+  keys[3] = 50;
+  std::reverse(values.begin(), values.end());
+  input.keys = {keys.data(), keys.size()};
+  ASSERT_TRUE(engine.Execute(context, &input, &result).ok());
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{1, kMiss, 1, kMiss}));
+  EXPECT_EQ(std::get<std::vector<uint64_t>>(first), (std::vector<uint64_t>{3, 1, kMiss, 1}));
+}
+
+TEST(ListIndexingTest, FindSortedBatchSurvivesSaveLoadWithFreshRegistry) {
+  const auto check = [](std::unique_ptr<ExecNode> node) {
+    std::unique_ptr<FunctionRegistry> registry;
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    ExecEngineOption option;
+    option.enable_save_compiled = true;
+    std::string artifact;
+    {
+      ExecEngine engine(option);
+      ASSERT_TRUE(engine.Compile(node, registry).ok());
+      ASSERT_TRUE(engine.SaveCompiled(&artifact).ok());
+    }
+    registry.reset();
+    ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+    ExecEngine loaded;
+    auto status = loaded.LoadCompiled(artifact, registry);
+    ASSERT_TRUE(status.ok()) << status.ToString();
+    RetType result;
+    ASSERT_TRUE(loaded.Execute(nullptr, &result).ok());
+    EXPECT_EQ(std::get<std::vector<uint64_t>>(result), (std::vector<uint64_t>{2, 0, kMiss}));
+  };
+  ASSERT_NO_FATAL_FAILURE(
+      check(MakeFindSorted(std::make_unique<ConstantListValueNode>(std::vector<int32_t>{10, 20, 30}),
+                           std::make_unique<ConstantListValueNode>(std::vector<int32_t>{30, 10, 40}))));
+  ASSERT_NO_FATAL_FAILURE(
+      check(MakeFindSorted(std::make_unique<ConstantListValueNode>(std::vector<std::string>{"a", "b", "c"}),
+                           std::make_unique<ConstantListValueNode>(std::vector<std::string>{"c", "a", "d"}))));
+}
+
 // -----------------------------------------------------------------------------
 // FindMiss: zero-arg constant that equals the lookup-miss sentinel. Intended
 // for DSL-side use so users can write `Find(keys, k) != FindMiss()`.
@@ -877,7 +1061,7 @@ TEST(ListIndexingTest, BucketizeLinearAndBinaryPathsAgree) {
       expect.push_back(static_cast<uint64_t>(i + 1));
     }
     // way above the top -> bucket n
-    values.push_back(10 * n_boundaries + 1000);
+    values.push_back((10 * n_boundaries) + 1000);
     expect.push_back(static_cast<uint64_t>(n_boundaries));
     return std::make_pair(std::move(values), std::pair{std::move(boundaries), std::move(expect)});
   };

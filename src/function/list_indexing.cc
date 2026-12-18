@@ -151,6 +151,9 @@ uint64_t FindString(StringListStruct a, StringStruct value) {
 
 template <typename KList>
 uint64_t FindSorted(KList a, typename KList::CElementType value) {
+  if (a.len == 0) {
+    return kLookupMiss;
+  }
   const auto *begin = a.data;
   const auto *end = a.data + a.len;
   const auto *it = std::lower_bound(begin, end, value);
@@ -161,6 +164,9 @@ uint64_t FindSorted(KList a, typename KList::CElementType value) {
 }
 
 uint64_t FindSortedString(StringListStruct a, StringStruct value) {
+  if (a.len == 0) {
+    return kLookupMiss;
+  }
   std::string_view needle(value.data, value.len);
   const auto *begin = a.data;
   const auto *end = a.data + a.len;
@@ -171,6 +177,25 @@ uint64_t FindSortedString(StringListStruct a, StringStruct value) {
     return kLookupMiss;
   }
   return static_cast<uint64_t>(it - begin);
+}
+
+template <typename KList>
+U64ListStruct FindSortedBatch(KList a, KList values, void *exec_context) {
+  if (values.len == 0) {
+    return {nullptr, 0};
+  }
+  auto *exec_ctx = reinterpret_cast<ExecContext *>(exec_context);
+  U64ListStruct result;
+  result.len = values.len;
+  result.data = reinterpret_cast<uint64_t *>(exec_ctx->arena.Allocate(sizeof(uint64_t) * values.len));
+  for (uint64_t i = 0; i < values.len; ++i) {
+    if constexpr (std::is_same_v<KList, StringListStruct>) {
+      result.data[i] = FindSortedString(a, values.data[i]);
+    } else {
+      result.data[i] = FindSorted(a, values.data[i]);
+    }
+  }
+  return result;
 }
 
 llvm::Value *CodegenFindMiss(const FunctionSignature & /*sign*/, const std::vector<llvm::Type *> & /*arg_types*/,
@@ -438,6 +463,40 @@ Status InitFindSortedFunc(FunctionRegistry *reg) {
   JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFunc(
       FunctionSignature("FindSorted", {ValueType::kStringList, ValueType::kString}, ValueType::kU64),
       reinterpret_cast<void *>(FindSortedString)));
+
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kU8List, ValueType::kU8List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<U8ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kI8List, ValueType::kI8List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<I8ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kU16List, ValueType::kU16List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<U16ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kI16List, ValueType::kI16List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<I16ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kU32List, ValueType::kU32List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<U32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kI32List, ValueType::kI32List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<I32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kU64List, ValueType::kU64List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<U64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kI64List, ValueType::kI64List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<I64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kF32List, ValueType::kF32List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<F32ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kF64List, ValueType::kF64List}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<F64ListStruct>)));
+  JF_RETURN_NOT_OK(reg->RegisterReadOnlyCFuncWithExecCtx(
+      FunctionSignature("FindSorted", {ValueType::kStringList, ValueType::kStringList}, ValueType::kU64List),
+      reinterpret_cast<void *>(FindSortedBatch<StringListStruct>)));
   return Status::OK();
 }
 

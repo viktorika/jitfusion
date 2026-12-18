@@ -673,6 +673,68 @@ TEST(ListFunctionTest, LookupIndexSharesFindMissSentinel) {
   EXPECT_EQ(std::get<uint8_t>(result), 1);
 }
 
+TEST(ListFunctionTest, FindSortedBatchSupportsAllNumericListTypes) {
+  for (const char* type : {"U8", "U16", "U32", "U64", "I8", "I16", "I32", "I64", "F32", "F64"}) {
+    SCOPED_TRACE(type);
+    const std::string cast = "Cast" + std::string(type) + "List";
+    const std::string keys = std::string(type) == "I32" ? "[10, 20, 20, 40]" : cast + "([10, 20, 20, 40])";
+    const std::string queries = std::string(type) == "I32" ? "[40, 20, 30, 20]" : cast + "([40, 20, 30, 20])";
+    std::string code = "FindSorted(" + keys;
+    code += ", " + queries + ");";
+    ASSERT_NO_FATAL_FAILURE(
+        CheckDocumentedListExample(code, std::vector<uint64_t>{3, 1, std::numeric_limits<uint64_t>::max(), 1}));
+  }
+}
+
+TEST(ListFunctionTest, FindSortedBatchDocumentedExampleAndStringLookup) {
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample(R"(
+    keys = [10, 20, 20, 40];
+    queries = [40, 20, 30, 20];
+    FindSorted(keys, queries);
+  )",
+                                 std::vector<uint64_t>{3, 1, std::numeric_limits<uint64_t>::max(), 1}));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample(R"(FindSorted(["", "a", "a", "c"], ["c", "a", "b", ""]);)",
+                                 std::vector<uint64_t>{3, 1, std::numeric_limits<uint64_t>::max(), 0}));
+}
+
+TEST(ListFunctionTest, FindSortedBatchComposesWithSortingGatheringAndCompaction) {
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("ListGather([100, 200, 400], FindSorted(SortAsc([40, 10, 20]), [40, 30, 10]), -1);",
+                                 std::vector<int32_t>{400, -1, 100}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ListCompactIndex(FindSorted([10, 20, 20, 40], if(true, [40, 20, 30], [10])));", std::vector<uint64_t>{3, 1}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(
+      "ListCompactPositions(FindSorted([10, 20, 20, 40], [40, 30, 20]));", std::vector<uint64_t>{0, 2}));
+}
+
+TEST(ListFunctionTest, FindSortedScalarAndBatchOverloadsShareMissSentinel) {
+  const std::string code = R"(
+    keys = [10, 20, 20, 40];
+    raw = FindSorted(keys, [40, 30]);
+    GetAt(raw, 0u64) == FindSorted(keys, 40) and GetAt(raw, 1u64) == FindMiss();
+  )";
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample(code, uint8_t{1}));
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample("FindSorted([10, 20], [20, 30], exec_ctx);",
+                                                     std::vector<uint64_t>{1, std::numeric_limits<uint64_t>::max()}));
+}
+
+TEST(ListFunctionTest, FindSortedBatchSupportsEmptyListsAndRejectsMismatchedElementTypes) {
+  ASSERT_NO_FATAL_FAILURE(CheckDocumentedListExample("FindSorted(Truncate([10], 0u64), [10, 20]);",
+                                                     std::vector<uint64_t>(2, std::numeric_limits<uint64_t>::max())));
+  ASSERT_NO_FATAL_FAILURE(
+      CheckDocumentedListExample("FindSorted([10, 20], Truncate([10], 0u64));", std::vector<uint64_t>{}));
+  std::unique_ptr<FunctionRegistry> registry;
+  ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());
+  for (const char* code :
+       {"FindSorted([10u32, 20u32], [10u64]);", "FindSorted([10, 20], [10.0]);", "FindSorted([10, 20], [\"10\"]);"}) {
+    SCOPED_TRACE(code);
+    AthenaExpression expression;
+    EXPECT_FALSE(expression.Compile(code, registry).ok());
+  }
+}
+
 TEST(ListFunctionTest, CompactPreserves64BitPositions) {
   std::unique_ptr<FunctionRegistry> registry;
   ASSERT_TRUE(FunctionRegistryFactory::CreateFunctionRegistry(&registry).ok());

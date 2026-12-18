@@ -46,7 +46,7 @@ String/list `len` fields and length/count results use `u64`. `GetAt`,
 Group IDs use `u64`: `GroupIndex` returns `u64list`, and all other `Group*`
 functions accept `u64list` group IDs. Explicit `u32list` group IDs must be
 converted to `u64list`.
-Position-index lists (`ListLookupIndex`, `ListCompactPositions`,
+Position-index lists (`ListLookupIndex`, batch `FindSorted`, `ListCompactPositions`,
 `ListCompactIndex`, `ListGather`, `Bucketize`, `ArgSortAsc`, `ArgSortDesc`) use `u64` elements.
 Explicit `u32list` positions must be converted with `CastU64List`.
 Scalar `Find`/`FindSorted` return `u64`; they and `ListLookupIndex` share
@@ -1942,6 +1942,12 @@ Return the index of the first occurrence of `value` in the list. Returns `u64max
 ## FindSorted
 Binary-search version of `Find`: O(log n) instead of O(n). The caller **must** guarantee `a` is sorted in ascending order (lexicographic order for `stringlist`); otherwise the result is unspecified. Returns `u64max` (same miss sentinel as `Find`) when `value` is absent, and the index of the first equal element when duplicates exist (same as `std::lower_bound`).
 
+Floating-point lookup uses ordinary equality: a NaN query never matches,
+positive and negative zero match each other, and infinities match normally.
+Floating-point `a` must contain no NaNs so ordinary `<` defines its ascending
+order. These preconditions apply to both scalar and batch overloads and are
+not checked at runtime.
+
 Use this over `Find` when the key list is large and known to be sorted (e.g. a pre-sorted dimension table).
 
     u64 FindSorted(u8list     a, u8     value)
@@ -1956,6 +1962,42 @@ Use this over `Find` when the key list is large and known to be sorted (e.g. a p
     u64 FindSorted(f64list    a, f64    value)
     u64 FindSorted(stringlist a, string value)
 
+The batch overload searches each element of `values` in the same ascending
+list `a`. Both lists must have the same element type; `values` need not be
+sorted. It returns a `u64list` with the same length and order as `values`.
+Each entry is the first matching zero-based index in `a`, or `FindMiss()`
+(`u64max`) when absent. Empty `values` produces an empty result; empty `a`
+produces a miss for every query. Neither input is modified.
+
+Each query performs a binary search, so for `n = a.len` and `m = values.len`
+the total comparison cost is O(m log n) for nonempty `a`, with O(m) work to
+produce the result. Only the O(m) result buffer is allocated in the execution
+arena; no hash table or copy of `a` is built. The execution context is injected
+automatically. The result composes with `ListGather`, `ListCompactIndex`, and
+`ListCompactPositions`.
+
+    u64list FindSorted(u8list     a, u8list     values)
+    u64list FindSorted(i8list     a, i8list     values)
+    u64list FindSorted(u16list    a, u16list    values)
+    u64list FindSorted(i16list    a, i16list    values)
+    u64list FindSorted(u32list    a, u32list    values)
+    u64list FindSorted(i32list    a, i32list    values)
+    u64list FindSorted(u64list    a, u64list    values)
+    u64list FindSorted(i64list    a, i64list    values)
+    u64list FindSorted(f32list    a, f32list    values)
+    u64list FindSorted(f64list    a, f64list    values)
+    u64list FindSorted(stringlist a, stringlist values)
+
+Athena example:
+
+```text
+keys = [10, 20, 20, 40];
+queries = [40, 20, 30, 20];
+FindSorted(keys, queries);
+```
+
+Result: `[3, 1, 18446744073709551615, 1]`. The third entry is `FindMiss()`.
+
 ## FindMiss
 Zero-arg function that returns the lookup-miss sentinel (`u64max`, i.e. `std::numeric_limits<uint64_t>::max()`). Use this instead of spelling out `18446744073709551615u64` when you need to compare against the miss value, e.g. `Find(keys, k) != FindMiss()`. Being a read-only pure function with no inputs, it is constant-folded at JIT time and has zero runtime cost.
 
@@ -1963,14 +2005,14 @@ Zero-arg function that returns the lookup-miss sentinel (`u64max`, i.e. `std::nu
 
 
 ## ListCompactPositions
-Takes a `u64list` produced by `ListLookupIndex` and returns the positions in `a` that hit (i.e. the indices in the raw list whose value is **not** the miss sentinel `u64max`). Useful for building the filtered a-side of a join.
+Takes a `u64list` produced by `ListLookupIndex` or batch `FindSorted` and returns the positions in the query list that hit (i.e. the indices in the raw list whose value is **not** the miss sentinel `u64max`). Useful for building the filtered query-side of a join.
 
 Output length equals the number of hits; preserves the original order.
 
     u64list ListCompactPositions(u64list raw)
 
 ## ListCompactIndex
-Takes a `u64list` produced by `ListLookupIndex` and returns the looked-up b-side indices themselves, skipping miss entries. Useful for directly gathering a b-side column aligned to the hit subset of a.
+Takes a `u64list` produced by `ListLookupIndex` or batch `FindSorted` and returns the looked-up target indices themselves, skipping miss entries. Useful for directly gathering a target column aligned to the hit subset of the query list.
 
 Output length equals the number of hits; preserves the original order.
 
