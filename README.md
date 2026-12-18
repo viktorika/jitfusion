@@ -628,7 +628,8 @@ unchanged, but saved code uses the updated parsing behavior when loaded.
 these values as `{ptr, i64}`. `Len`, `StringLen`, `CountDistinct`,
 `CountBits`, and `GroupCount` return `u64`. `Truncate` and `GetAt` accept
 `u64` arguments and retain their `u32` overloads. Scalar `Find` and
-`FindSorted` return `u64`; `FindMiss()` returns `UINT64_MAX`.
+scalar `FindSorted` return `u64`; batch `FindSorted` returns `u64list`.
+`FindMiss()` returns `UINT64_MAX`.
 
 Caller-provided lengths must describe valid buffers. All intermediate and
 result lengths must fit in `uint64_t`, and allocation byte sizes must fit in
@@ -644,7 +645,7 @@ allocation will succeed.
 Group IDs use `u64`: `GroupIndex` returns `u64list`, and `GroupCount`,
 `GroupKeys`, `GroupSum`, `GroupMax`, `GroupMin`, and `GroupAvg` consume it.
 Existing explicit `u32list` group IDs must be converted to `u64list`.
-Position indices also use `u64`: `ListLookupIndex`,
+Position indices also use `u64`: `ListLookupIndex`, batch `FindSorted`,
 `ListCompactPositions`, `ListCompactIndex`, and `Bucketize` return
 `u64list`; the compact functions and `ListGather` consume `u64list` positions.
 Existing explicit `u32list` positions must be converted to `u64list`.

@@ -21,6 +21,7 @@
 //                                        values[idx[k]] : dflt. The typical
 //                                        join-realign kernel.
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -49,8 +50,8 @@ std::unique_ptr<ExecNode> MakeLookupIndexCall(int len) {
   a.reserve(len);
   b.reserve(len);
   for (int i = 0; i < len; ++i) {
-    a.push_back(i);      // keys 0..len-1
-    b.push_back(i * 2);  // keys 0,2,4,... — only even keys from a will hit
+    a.push_back(i);                            // keys 0..len-1
+    b.push_back(static_cast<int64_t>(i) * 2);  // keys 0,2,4,... — only even keys from a will hit
   }
   std::vector<std::unique_ptr<ExecNode>> args;
   args.emplace_back(new ConstantListValueNode(std::move(a)));
@@ -280,6 +281,46 @@ void BM_Execute_FindSorted_AllMiss(benchmark::State& state) {
   }
 }
 BENCHMARK(BM_Execute_FindSorted_AllMiss)->Arg(256)->Arg(4096);
+
+// Batch FindSorted(keys<i64>, values<i64>): vary the target length and query
+// count independently. Unsorted queries alternate between hits and gaps.
+void BM_Execute_FindSorted_Batch(benchmark::State& state) {
+  const int key_count = static_cast<int>(state.range(0));
+  const int query_count = static_cast<int>(state.range(1));
+  auto reg = MakeRegistry();
+  std::vector<int64_t> keys;
+  std::vector<int64_t> values;
+  keys.reserve(key_count);
+  values.reserve(query_count);
+  for (int i = 0; i < key_count; ++i) {
+    keys.push_back(static_cast<int64_t>(i) * 2);
+  }
+  for (int i = 0; i < query_count; ++i) {
+    const int64_t position = (static_cast<int64_t>(i) * 1315423911LL) % key_count;
+    values.push_back((position * 2) + (i & 1));
+  }
+  std::vector<std::unique_ptr<ExecNode>> args;
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(keys)));
+  args.emplace_back(std::make_unique<ConstantListValueNode>(std::move(values)));
+  auto engine = CompileOrDie(std::make_unique<FunctionNode>("FindSorted", std::move(args)), reg);
+  ExecContext ctx(4096);
+  for (auto _ : state) {
+    ctx.Clear();
+    RetType result;
+    auto st = engine->Execute(ctx, nullptr, &result);
+    benchmark::DoNotOptimize(result);
+    if (!st.ok()) {
+      state.SkipWithError("execute failed");
+    }
+  }
+  state.SetItemsProcessed(state.iterations() * query_count);
+}
+BENCHMARK(BM_Execute_FindSorted_Batch)
+    ->Args({256, 16})
+    ->Args({256, 256})
+    ->Args({4096, 16})
+    ->Args({4096, 256})
+    ->Args({4096, 4096});
 
 // Bucketize(values<i64>, boundaries<i64>). Per-element cost is
 // O(log |boundaries|), so we sweep both axes:
