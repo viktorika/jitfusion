@@ -10,10 +10,10 @@
 #include <functional>
 #include <sstream>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 #include "function/function_init.h"
+#include "hash_combine.h"
 #include "llvm/ExecutionEngine/JITSymbol.h"
 #include "llvm/ExecutionEngine/Orc/Core.h"
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
@@ -31,31 +31,6 @@
 namespace jitfusion {
 
 namespace {
-#define HASH_ROTL32(x, r) (((x) << (r)) | ((x) >> (32 - (r))))
-
-template <typename SizeT>
-inline void hash_combine_impl(SizeT& seed, SizeT value) {
-  if constexpr (std::is_same_v<SizeT, uint32_t>) {
-    const uint32_t c1 = 0xcc9e2d51;
-    const uint32_t c2 = 0x1b873593;
-
-    value *= c1;
-    value = HASH_ROTL32(value, 15);
-    value *= c2;
-
-    seed ^= value;
-    seed = HASH_ROTL32(seed, 13);
-    seed = seed * 5 + 0xe6546b64;
-  } else {
-    seed ^= value + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-  }
-}
-
-template <class T>
-inline void hash_combine(std::size_t& seed, T const& v) {
-  std::hash<T> hasher;
-  return hash_combine_impl(seed, hasher(v));
-}
 
 inline void ReadOnlyFunctionAttributeSetter(llvm::Module* /*m*/, llvm::Function* f) {
   f->setOnlyReadsMemory();
@@ -109,6 +84,22 @@ Status CheckOverride(const FunctionSignature& sign, const FunctionStructure& rep
   return Status::OK();
 }
 
+// The type factories return kUnknown for invalid arguments, such as
+// List(kVoid), so an unknown type means the signature was built wrongly. A void
+// parameter could never be called, because the validator rejects void arguments.
+Status CheckSignatureTypes(const FunctionSignature& sign) {
+  const auto& params = sign.GetParamTypes();
+  for (size_t i = 0; i < params.size(); ++i) {
+    if (params[i] == ValueType::kUnknown || params[i] == ValueType::kVoid) {
+      return Status::InvalidArgument("function ", sign.ToString(), ": parameter ", i + 1, " has an invalid type");
+    }
+  }
+  if (sign.GetRetType() == ValueType::kUnknown) {
+    return Status::InvalidArgument("function ", sign.ToString(), " has an invalid return type");
+  }
+  return Status::OK();
+}
+
 }  // namespace
 
 bool FunctionSignature::operator==(const FunctionSignature& other) const {
@@ -125,10 +116,9 @@ bool FunctionSignature::operator==(const FunctionSignature& other) const {
 
 std::size_t FunctionSignature::Hash() const {
   constexpr std::size_t kSeedValue = 17;
-  std::size_t result = kSeedValue;
-  hash_combine(result, func_name_);
+  std::size_t result = HashCombine(kSeedValue, func_name_);
   for (const auto& param_type : param_types_) {
-    hash_combine(result, static_cast<std::size_t>(param_type));
+    result = HashCombine(result, param_type.Hash());
   }
   return result;
 }
@@ -156,6 +146,7 @@ Status FunctionRegistry::RegisterFunc(const FunctionSignature& func_sign, Functi
   if (FunctionType::kCFunc == func_struct.func_type && nullptr == func_struct.c_func_ptr) {
     return Status::InvalidArgument("c function must supply the c function address");
   }
+  JF_RETURN_NOT_OK(CheckSignatureTypes(func_sign));
   auto [iter, inserted] = signature2funcstruct_.try_emplace(func_sign, std::move(func_struct));
   if (!inserted) {
     JF_RETURN_NOT_OK(CheckOverride(func_sign, func_struct, iter->first, iter->second, allow_override));

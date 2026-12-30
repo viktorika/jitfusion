@@ -48,6 +48,7 @@ using jitfusion::Status;
 using jitfusion::StringListStruct;
 using jitfusion::StringStruct;
 using jitfusion::TypeHelper;
+using jitfusion::TypeKind;
 using jitfusion::U16ListStruct;
 using jitfusion::U32ListStruct;
 using jitfusion::U64ListStruct;

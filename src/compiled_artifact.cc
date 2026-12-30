@@ -151,6 +151,11 @@ static_assert(static_cast<std::uint8_t>(FPMathMode::kStrict) == 0, "FPMathMode::
 static_assert(static_cast<std::uint8_t>(FPMathMode::kFast) == 1, "FPMathMode::kFast must serialize as 1");
 static_assert(static_cast<std::uint8_t>(ArtifactMode::kSingle) == 0, "ArtifactMode::kSingle must serialize as 0");
 static_assert(static_cast<std::uint8_t>(ArtifactMode::kBatch) == 1, "ArtifactMode::kBatch must serialize as 1");
+// Entry return types are builtin and serialize as their one-byte TypeKind.
+static_assert(static_cast<std::uint8_t>(TypeKind::kVoid) == 1, "TypeKind::kVoid must serialize as 1");
+static_assert(static_cast<std::uint8_t>(TypeKind::kString) == 12, "TypeKind::kString must serialize as 12");
+static_assert(static_cast<std::uint8_t>(TypeKind::kStringList) == 23, "TypeKind::kStringList must serialize as 23");
+static_assert(static_cast<std::uint8_t>(TypeKind::kPtr) == 24, "TypeKind::kPtr must serialize as 24");
 
 }  // namespace
 
@@ -164,6 +169,12 @@ Status SerializeArtifact(const ArtifactHeader& header, std::string_view object_b
   if (header.mode == ArtifactMode::kSingle && header.per_entry_ret_types.size() != 1) {
     return Status::InvalidArgument("[internal] SerializeArtifact: single-mode artifact must have exactly 1 entry, got ",
                                    header.per_entry_ret_types.size());
+  }
+  for (const auto& ret_type : header.per_entry_ret_types) {
+    if (!ret_type.IsBuiltin()) {
+      return Status::InvalidArgument("[internal] SerializeArtifact: entry return type ", ret_type.ToString(),
+                                     " is not builtin (compiler bug)");
+    }
   }
 
   // Pre-size. The object bytes dominate; a small over-reserve amortizes
@@ -182,7 +193,7 @@ Status SerializeArtifact(const ArtifactHeader& header, std::string_view object_b
   const auto num_entries = static_cast<std::uint32_t>(header.per_entry_ret_types.size());
   AppendU32LE(*out, num_entries);
   for (std::uint32_t i = 0; i < num_entries; ++i) {
-    AppendU8(*out, static_cast<std::uint8_t>(header.per_entry_ret_types[i]));
+    AppendU8(*out, static_cast<std::uint8_t>(header.per_entry_ret_types[i].GetKind()));
   }
 
   AppendU64LE(*out, static_cast<std::uint64_t>(object_bytes.size()));
@@ -256,7 +267,8 @@ Status DeserializeArtifact(std::string_view blob, ArtifactHeader* out_header, st
   for (std::uint32_t i = 0; i < num_entries; ++i) {
     std::uint8_t rt_byte = 0;
     JF_RETURN_NOT_OK(r.ReadU8(&rt_byte));
-    out_header->per_entry_ret_types[i] = static_cast<ValueType>(rt_byte);
+    // Bytes that are not builtin kinds become kUnknown, which Execute rejects.
+    out_header->per_entry_ret_types[i] = ValueType(static_cast<TypeKind>(rt_byte));
   }
 
   std::uint64_t obj_size = 0;

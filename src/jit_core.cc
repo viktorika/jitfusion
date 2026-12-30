@@ -62,6 +62,7 @@ LLVMStructType CreateLLVMStructType(llvm::LLVMContext& context) {
   llvm_struct_type.f32list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "F32ListStruct");
   llvm_struct_type.f64list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "F64ListStruct");
   llvm_struct_type.stringlist_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "StringListStruct");
+  llvm_struct_type.list_type = llvm::StructType::create(context, {ptr_ty, i64_ty}, "ListStruct");
   return llvm_struct_type;
 }
 
@@ -132,8 +133,10 @@ Status GetEntryFunctionCallee(llvm::LLVMContext& context, std::unique_ptr<llvm::
       *entry_func_callee = m->getOrInsertFunction(func_name, llvm_struct_type.stringlist_type, ptr_ty, ptr_ty, ptr_ty);
     } break;
     default:
-      return Status::RuntimeError(
-          "[internal] unknown return type for entry function: ", TypeHelper::TypeToString(ret_type), " (compiler bug)");
+      // Only the types above can be copied out into a RetType. Composite values
+      // live in the execution arena, with layouts that only their functions know.
+      return Status::ParseError("cannot return a value of type ", TypeHelper::TypeToString(ret_type),
+                                "; the result must be void, a number, a string, or a builtin list");
   }
   return Status::OK();
 }
