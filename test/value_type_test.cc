@@ -60,6 +60,10 @@ TEST(ValueTypeTest, ListsOfBuiltinValuesAreBuiltinLists) {
   EXPECT_EQ(ValueType::List(ValueType::kString), ValueType::kStringList);
   EXPECT_EQ(ValueType::kF32List.GetElementType(), ValueType::kF32);
   EXPECT_EQ(ValueType::kString.GetElementType(), ValueType::kUnknown);
+  // The TypeHelper list predicate covers builtin lists only.
+  EXPECT_TRUE(TypeHelper::IsBuiltinListType(ValueType::kI32List));
+  EXPECT_FALSE(TypeHelper::IsBuiltinListType(ValueType::List(ValueType::kI32List)));
+  EXPECT_FALSE(TypeHelper::IsBuiltinListType(ValueType::kString));
 }
 
 TEST(ValueTypeTest, NestedTypesAreInternedByStructure) {

@@ -225,7 +225,7 @@ Status Validator::Visit(BinaryOPNode& binary_op_node) {
 
   // 4) Arithmetic operators.
   if (op == BinaryOPType::kAdd) {
-    // kAdd allows numeric+numeric, string+string (concat) or same-list+same-list (concat).
+    // kAdd allows numeric+numeric, string+string (concat) or same-builtin-list+same-builtin-list (concat).
     if (TypeHelper::IsNumericType(lhs_type) && TypeHelper::IsNumericType(rhs_type)) {
       binary_op_node.SetReturnType(TypeHelper::GetPromotedType(lhs_type, rhs_type));
       return Status::OK();
@@ -234,13 +234,13 @@ Status Validator::Visit(BinaryOPNode& binary_op_node) {
       binary_op_node.SetReturnType(ValueType::kString);
       return Status::OK();
     }
-    if (TypeHelper::IsListType(lhs_type) && lhs_type == rhs_type) {
+    if (TypeHelper::IsBuiltinListType(lhs_type) && lhs_type == rhs_type) {
       binary_op_node.SetReturnType(lhs_type);
       return Status::OK();
     }
     return MakeParseError(binary_op_node,
-                          "operator '+' requires both operands to be numeric, both string, or two lists of the "
-                          "same type, got " +
+                          "operator '+' requires both operands to be numeric, both string, or two builtin lists of "
+                          "the same type, got " +
                               TypeHelper::TypeToString(lhs_type) + " and " + TypeHelper::TypeToString(rhs_type));
   }
 

@@ -480,68 +480,6 @@ int TypeHelper::GetBitWidthFromType(ValueType type) {
   return -1;
 }
 
-uint32_t TypeHelper::GetElementSize(ValueType type) {
-  switch (type) {
-    case ValueType::kI8List:
-      return I8ListStruct::kElementSize;
-    case ValueType::kI16List:
-      return I16ListStruct::kElementSize;
-    case ValueType::kI32List:
-      return I32ListStruct::kElementSize;
-    case ValueType::kI64List:
-      return I64ListStruct::kElementSize;
-    case ValueType::kU8List:
-      return U8ListStruct::kElementSize;
-    case ValueType::kU16List:
-      return U16ListStruct::kElementSize;
-    case ValueType::kU32List:
-      return U32ListStruct::kElementSize;
-    case ValueType::kU64List:
-      return U64ListStruct::kElementSize;
-    case ValueType::kF32List:
-      return F32ListStruct::kElementSize;
-    case ValueType::kF64List:
-      return F64ListStruct::kElementSize;
-    case ValueType::kString:
-      return StringStruct::kElementSize;
-    case ValueType::kStringList:
-      return StringListStruct::kElementSize;
-    default:
-      return -1;
-  }
-}
-
-ValueType TypeHelper::GetElementType(ValueType type) {
-  switch (type) {
-    case ValueType::kI8List:
-      return I8ListStruct::kElementType;
-    case ValueType::kI16List:
-      return I16ListStruct::kElementType;
-    case ValueType::kI32List:
-      return I32ListStruct::kElementType;
-    case ValueType::kI64List:
-      return I64ListStruct::kElementType;
-    case ValueType::kU8List:
-      return U8ListStruct::kElementType;
-    case ValueType::kU16List:
-      return U16ListStruct::kElementType;
-    case ValueType::kU32List:
-      return U32ListStruct::kElementType;
-    case ValueType::kU64List:
-      return U64ListStruct::kElementType;
-    case ValueType::kF32List:
-      return F32ListStruct::kElementType;
-    case ValueType::kF64List:
-      return F64ListStruct::kElementType;
-    case ValueType::kString:
-      return StringStruct::kElementType;
-    case ValueType::kStringList:
-      return StringListStruct::kElementType;
-    default:
-      return ValueType::kUnknown;
-  }
-}
-
 bool TypeHelper::IsSignedType(ValueType type) {
   switch (type) {
     case ValueType::kI8:
@@ -567,28 +505,7 @@ bool TypeHelper::IsFloatType(ValueType type) {
   }
 }
 
-bool TypeHelper::IsComplexType(ValueType type) {
-  switch (type) {
-    case ValueType::kString:
-    case ValueType::kU8List:
-    case ValueType::kU16List:
-    case ValueType::kU32List:
-    case ValueType::kU64List:
-    case ValueType::kI8List:
-    case ValueType::kI16List:
-    case ValueType::kI32List:
-    case ValueType::kI64List:
-    case ValueType::kF32List:
-    case ValueType::kF64List:
-    case ValueType::kStringList:
-      return true;
-    default:
-      return false;
-  }
-  return false;
-}
-
-bool TypeHelper::IsListType(ValueType type) {
+bool TypeHelper::IsBuiltinListType(ValueType type) {
   switch (type) {
     case ValueType::kU8List:
     case ValueType::kU16List:
