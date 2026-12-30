@@ -30,6 +30,9 @@ struct LLVMStructType {
   llvm::StructType *f32list_type;
   llvm::StructType *f64list_type;
   llvm::StructType *stringlist_type;
+  // Lists other than the builtin lists, {ptr data, i64 len}, like ListStruct.
+  // Set, map, struct, and opaque values are pointers.
+  llvm::StructType *list_type;
 };
 
 // Codegen state for one entry function. Emitted constants belong to its LLVM module.

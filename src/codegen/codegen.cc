@@ -104,8 +104,15 @@ Status CodeGen::ValueTypeToLLVMType(IRCodeGenContext &ctx, ValueType value_type,
     case ValueType::kStringList: {
       *llvm_type = ctx.complex_type.stringlist_type;
     } break;
-    case ValueType::kPtr: {
+    case ValueType::kPtr:
+    case TypeKind::kSet:
+    case TypeKind::kMap:
+    case TypeKind::kStruct:
+    case TypeKind::kOpaque: {
       *llvm_type = llvm::PointerType::getUnqual(ctx.context);
+    } break;
+    case TypeKind::kList: {
+      *llvm_type = ctx.complex_type.list_type;
     } break;
     default:
       return Status::RuntimeError("[internal] ValueType ", TypeHelper::TypeToString(value_type),

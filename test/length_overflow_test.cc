@@ -37,10 +37,10 @@ void CheckRuntimeError(const Status& status, const std::string& message) {
   EXPECT_NE(status.ToString().find(message), std::string::npos) << status.ToString();
 }
 
-template <typename T, ValueType Type>
+template <typename T, TypeKind Kind>
 struct BufferCase {
   using Buffer = T;
-  static constexpr ValueType kType = Type;
+  static constexpr ValueType kType{Kind};
 };
 
 template <typename Case>
@@ -194,7 +194,7 @@ class StringJoinLengthTest : public ::testing::Test {
   static StringListStruct LoadRight(void* input) { return static_cast<Input*>(input)->rhs; }
   static StringStruct LoadSeparator(void* input) { return static_cast<Input*>(input)->separator; }
 
-  void Compile(const char* name, ExecEngine* engine) {
+  void Compile(const char* name, ExecEngine* engine) const {
     std::vector<std::unique_ptr<ExecNode>> args;
     args.emplace_back(LoadInput("load_left"));
     args.emplace_back(LoadInput("load_right"));
@@ -263,7 +263,7 @@ class LengthIndexTest : public ::testing::Test {
   static U8ListStruct LoadBitmap(void* input) { return *static_cast<U8ListStruct*>(input); }
 
   void Run(const char* name, std::vector<std::unique_ptr<ExecNode>> args, void* input, RetType* result,
-           Status* status) {
+           Status* status) const {
     std::unique_ptr<ExecNode> expr = std::make_unique<FunctionNode>(name, std::move(args));
     ExecEngine engine;
     *status = engine.Compile(expr, registry_);

@@ -98,6 +98,11 @@ class FunctionRegistry {
   // intrinsic implementations may replace one another. C-to-C overrides must
   // preserve the implicit execution-context requirement. Internal entries
   // cannot be overridden. Overrides affect future compilation, not existing code.
+  //
+  // C functions and LLVM intrinsics may both use composite types; type.h
+  // describes how a C function receives them. A parameter of kUnknown or kVoid,
+  // or a return type of kUnknown, returns Status::InvalidArgument; the type
+  // factories return kUnknown for invalid arguments.
   Status RegisterFunc(const FunctionSignature &func_sign, FunctionStructure func_struct, bool allow_override = false);
 
   // Register LLVMIntrinicFunc

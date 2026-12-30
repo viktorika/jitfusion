@@ -22,6 +22,7 @@ codegen callback, not a DSL function body.
 * [AST usage](#how-to-use)
 * [Function registration and type matching](#function-registration-and-type-matching)
 * [Custom LLVM codegen](#custom-llvm-codegen)
+* [Composite types](#composite-types)
 * [Errors and execution lifecycle](#errors-and-execution-lifecycle)
 * [Input / output memory contract](#input--output-memory-contract)
 * [Numeric operation preconditions](#numeric-operation-preconditions)
@@ -444,6 +445,62 @@ when the module passes LLVM verification.
 not a public API. Installed headers do not expose it; do not depend on private
 headers as a stable extension interface.
 
+### Composite Types
+
+`ValueType` also describes composite types, which nest without limit:
+`ValueType::List(t)`, `Set(t)`, `Map(k, v)`, `Struct({t, ...})`, and
+`Opaque(name, {t, ...})`. They are interned, so equal structures produce equal
+values with equal hashes, and comparing never walks the structure. A list of a
+builtin number or string is the builtin list type:
+`ValueType::List(ValueType::kI32) == ValueType::kI32List`. Struct fields are
+unnamed and identified by position, so `struct<i64, string>` and
+`struct<string, i64>` are different types. An opaque type stands for a
+structure that other code defines, such as
+`ValueType::Opaque("hash_map", {k, v})`, spelled `hash_map<k, v>`; its name and
+parameters make up its identity. The name must be an identifier, and not a
+builtin type name, `list`, `set`, `map`, or `struct`. The factories return
+`ValueType::kUnknown` for an unknown or void element, field, or parameter
+type, a struct without fields, or an invalid opaque type name. `ToString()`
+gives the canonical spelling, such as `map<string, list<f32list>>`.
+
+`switch (type)` sees the kind. Builtin types keep their `ValueType::k...`
+labels; composite types switch as `TypeKind::kList`, `kSet`, `kMap`, `kStruct`,
+or `kOpaque`. Inspect the structure with `GetElementType()`, `GetKeyType()`,
+`GetMappedType()`, and the field accessors. Types have no ordering, and `<`
+does not compile; `std::hash<ValueType>` is provided for hash containers.
+
+C functions and LLVM intrinsics can both take and return composite types. A C
+function receives a list that is not a builtin list as a `ListStruct`
+(`{void* data, uint64_t len}`), passed by value like the builtin lists, with
+`data` pointing to the elements in their own C forms. Sets, maps, structs, and
+opaque types have no fixed layout: their values are plain pointers (`void*`) to
+whatever the functions that create and read them define. A new structure
+therefore needs only an opaque type and the functions that use it. Allocate the
+values with the execution context's `arena.Create<T>()`, which runs `~T()` when
+the execution ends:
+
+```cpp
+// bag<i64>: a std::vector<int64_t> behind a pointer.
+void* MakeBag(I64ListStruct values, void* exec_ctx) {
+  return static_cast<ExecContext*>(exec_ctx)->arena.Create<std::vector<int64_t>>(values.data,
+                                                                                 values.data + values.len);
+}
+int64_t BagSum(const void* bag) {
+  const auto& values = *static_cast<const std::vector<int64_t>*>(bag);
+  return std::accumulate(values.begin(), values.end(), int64_t{0});
+}
+
+const auto bag = ValueType::Opaque("bag", {ValueType::kI64});
+registry->RegisterReadOnlyCFuncWithExecCtx({"MakeBag", {ValueType::kI64List}, bag}, reinterpret_cast<void*>(MakeBag));
+registry->RegisterReadOnlyCFunc({"BagSum", {bag}, ValueType::kI64}, reinterpret_cast<void*>(BagSum));
+```
+
+In LLVM IR, builtin lists keep their named `{ptr, i64}` types, and other lists
+use `ctx.complex_type.list_type`, the same `{ptr data, i64 len}` shape.
+Sets, maps, structs, and opaque values are pointers. An entry function must
+return void, a number, a string, or a builtin list, so composite values stay
+inside the expression.
+
 ## Errors and Execution Lifecycle
 
 | Stage | Handling |
@@ -741,7 +798,7 @@ If you find that you have significant overhead in memory allocation, you can per
 
 When you reuse the same `ExecContext` across multiple `Execute(ExecContext&, ...)` calls, you do **not** need to call `exec_ctx.Clear()` yourself: the engine resets the arena and clears any accumulated errors at the end of each call. Overloads without an explicit context destroy their local context at the end of each execution. In batch execution, cleanup happens after **each `ExecuteAt`**, not only after the whole `ExecuteAll` call.
 
-Arena-backed string / list payloads are valid only during the current execution. Store callbacks that need to preserve these values must **deep-copy them into caller-owned storage inside the callback**; merely saving a `StringStruct` / `ListStruct` or its data pointer is insufficient. Do not wait until `Execute` returns to copy the payload. Although `Arena::Reset()` retains the first chunk for reuse, its old contents must not be relied on after cleanup.
+Arena-backed string / list payloads are valid only during the current execution. Store callbacks that need to preserve these values must **deep-copy them into caller-owned storage inside the callback**; merely saving a `StringStruct` / `*ListStruct` or its data pointer is insufficient. Do not wait until `Execute` returns to copy the payload. Although `Arena::Reset()` retains the first chunk for reuse, its old contents must not be relied on after cleanup.
 
 This restriction does **not** apply to string / list results returned through `RetType`: the engine copies them into owning `std::string` / `std::vector` values before cleanup, so they remain valid after `Execute` returns and across context reuse.
 

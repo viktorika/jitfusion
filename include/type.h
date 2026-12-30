@@ -6,7 +6,10 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iosfwd>
 #include <string>
 #include <variant>
 #include <vector>
@@ -62,33 +65,175 @@ enum class UnaryOPType : uint8_t {
   kBitwiseNot = 32,
 };
 
-enum class ValueType : uint8_t {
-  kUnknown,
-  kVoid,
-  kU8,
-  kU16,
-  kU32,
-  kU64,
-  kI8,
-  kI16,
-  kI32,
-  kI64,
-  kF32,
-  kF64,
-  kString,
-  kU8List,
-  kU16List,
-  kU32List,
-  kU64List,
-  kI8List,
-  kI16List,
-  kI32List,
-  kI64List,
-  kF32List,
-  kF64List,
-  kStringList,
-  kPtr,
+// The kind of a ValueType. Kinds up to kPtr are the builtin types; compiled
+// artifacts store them as one byte, so their numbers must not change.
+// Composite kinds are created only through the ValueType factories.
+enum class TypeKind : uint8_t {
+  kUnknown = 0,
+  kVoid = 1,
+  kU8 = 2,
+  kU16 = 3,
+  kU32 = 4,
+  kU64 = 5,
+  kI8 = 6,
+  kI16 = 7,
+  kI32 = 8,
+  kI64 = 9,
+  kF32 = 10,
+  kF64 = 11,
+  kString = 12,
+  kU8List = 13,
+  kU16List = 14,
+  kU32List = 15,
+  kU64List = 16,
+  kI8List = 17,
+  kI16List = 18,
+  kI32List = 19,
+  kI64List = 20,
+  kF32List = 21,
+  kF64List = 22,
+  kStringList = 23,
+  kPtr = 24,
+
+  kList = 128,
+  kSet = 129,
+  kMap = 130,
+  kStruct = 131,
+  // A named type for structures that other code defines.
+  kOpaque = 132,
 };
+
+struct TypeNode;
+class TypeInterner;
+
+// A type. Builtin types such as ValueType::kI32 compare, switch, and serve as
+// case labels as before. Composite types (list<T>, set<T>, map<K, V>,
+// struct<...>, and named opaque types) nest without limit and are interned:
+// equal structures always produce equal handles, so comparing and hashing never
+// walk the structure.
+// Handles are trivially copyable and remain valid for the life of the process.
+class ValueType {
+ public:
+  constexpr ValueType() = default;
+  // Builtin kinds only; any other kind yields kUnknown. Use the factories for
+  // composite types.
+  explicit constexpr ValueType(TypeKind kind) : kind_(IsBuiltinKind(kind) ? kind : TypeKind::kUnknown) {}
+
+  // Implicit so that `switch (type)` with `case ValueType::kI32:` keeps
+  // working. Composite types switch as kList, kMap, and so on.
+  constexpr operator TypeKind() const { return kind_; }  // NOLINT(google-explicit-constructor)
+  [[nodiscard]] constexpr TypeKind GetKind() const { return kind_; }
+  [[nodiscard]] constexpr bool IsBuiltin() const { return node_ == nullptr; }
+
+  // Composite type factories. Invalid arguments yield kUnknown: an unknown or
+  // void element, field, or parameter type, a struct without fields, or an
+  // invalid opaque type name. A list of a builtin number or string is the
+  // builtin list type, for example List(kI32) == kI32List.
+  static ValueType List(ValueType element);
+  static ValueType Set(ValueType element);
+  static ValueType Map(ValueType key, ValueType value);
+  // Struct fields are unnamed and identified by position, so struct<i64, string>
+  // and struct<string, i64> are different types.
+  static ValueType Struct(std::vector<ValueType> fields);
+  // A type for a structure that other code defines, such as
+  // Opaque("bloom_filter") or Opaque("hash_map", {k, v}), spelled bloom_filter
+  // and hash_map<k, v>. Its name and parameters make up its identity. The name
+  // must be an identifier, and not a builtin type name, list, set, map, or
+  // struct, so that distinct types keep distinct spellings.
+  static ValueType Opaque(std::string name, std::vector<ValueType> params = {});
+
+  // The element type of a list (builtin lists included) or set; otherwise kUnknown.
+  [[nodiscard]] ValueType GetElementType() const;
+  // The key and value types of a map; otherwise kUnknown.
+  [[nodiscard]] ValueType GetKeyType() const;
+  [[nodiscard]] ValueType GetMappedType() const;
+  // Struct fields; other types have none. Out-of-range indexes yield kUnknown.
+  [[nodiscard]] size_t GetFieldCount() const;
+  [[nodiscard]] ValueType GetFieldType(size_t index) const;
+
+  // A structural hash that is the same in every run.
+  [[nodiscard]] size_t Hash() const;
+  // The canonical spelling, distinct for distinct types, such as "i32list" or
+  // "map<string, list<f32list>>". It is part of JIT symbol names. Computed on
+  // demand, so it allocates; use it for symbol names and diagnostics.
+  [[nodiscard]] std::string ToString() const;
+
+  friend constexpr bool operator==(ValueType lhs, ValueType rhs) {
+    return lhs.kind_ == rhs.kind_ && lhs.node_ == rhs.node_;
+  }
+  friend constexpr bool operator!=(ValueType lhs, ValueType rhs) { return !(lhs == rhs); }
+  // Types are unordered. Without these, the implicit conversion would compare kinds.
+  friend bool operator<(ValueType lhs, ValueType rhs) = delete;
+  friend bool operator<=(ValueType lhs, ValueType rhs) = delete;
+  friend bool operator>(ValueType lhs, ValueType rhs) = delete;
+  friend bool operator>=(ValueType lhs, ValueType rhs) = delete;
+
+  static const ValueType kUnknown;
+  static const ValueType kVoid;
+  static const ValueType kU8;
+  static const ValueType kU16;
+  static const ValueType kU32;
+  static const ValueType kU64;
+  static const ValueType kI8;
+  static const ValueType kI16;
+  static const ValueType kI32;
+  static const ValueType kI64;
+  static const ValueType kF32;
+  static const ValueType kF64;
+  static const ValueType kString;
+  static const ValueType kU8List;
+  static const ValueType kU16List;
+  static const ValueType kU32List;
+  static const ValueType kU64List;
+  static const ValueType kI8List;
+  static const ValueType kI16List;
+  static const ValueType kI32List;
+  static const ValueType kI64List;
+  static const ValueType kF32List;
+  static const ValueType kF64List;
+  static const ValueType kStringList;
+  static const ValueType kPtr;
+
+ private:
+  friend class TypeInterner;
+
+  static constexpr bool IsBuiltinKind(TypeKind kind) {
+    return static_cast<uint8_t>(kind) <= static_cast<uint8_t>(TypeKind::kPtr);
+  }
+  constexpr ValueType(const TypeNode* node, TypeKind kind) : node_(node), kind_(kind) {}
+
+  const TypeNode* node_{nullptr};
+  TypeKind kind_{TypeKind::kUnknown};
+};
+
+inline constexpr ValueType ValueType::kUnknown{TypeKind::kUnknown};
+inline constexpr ValueType ValueType::kVoid{TypeKind::kVoid};
+inline constexpr ValueType ValueType::kU8{TypeKind::kU8};
+inline constexpr ValueType ValueType::kU16{TypeKind::kU16};
+inline constexpr ValueType ValueType::kU32{TypeKind::kU32};
+inline constexpr ValueType ValueType::kU64{TypeKind::kU64};
+inline constexpr ValueType ValueType::kI8{TypeKind::kI8};
+inline constexpr ValueType ValueType::kI16{TypeKind::kI16};
+inline constexpr ValueType ValueType::kI32{TypeKind::kI32};
+inline constexpr ValueType ValueType::kI64{TypeKind::kI64};
+inline constexpr ValueType ValueType::kF32{TypeKind::kF32};
+inline constexpr ValueType ValueType::kF64{TypeKind::kF64};
+inline constexpr ValueType ValueType::kString{TypeKind::kString};
+inline constexpr ValueType ValueType::kU8List{TypeKind::kU8List};
+inline constexpr ValueType ValueType::kU16List{TypeKind::kU16List};
+inline constexpr ValueType ValueType::kU32List{TypeKind::kU32List};
+inline constexpr ValueType ValueType::kU64List{TypeKind::kU64List};
+inline constexpr ValueType ValueType::kI8List{TypeKind::kI8List};
+inline constexpr ValueType ValueType::kI16List{TypeKind::kI16List};
+inline constexpr ValueType ValueType::kI32List{TypeKind::kI32List};
+inline constexpr ValueType ValueType::kI64List{TypeKind::kI64List};
+inline constexpr ValueType ValueType::kF32List{TypeKind::kF32List};
+inline constexpr ValueType ValueType::kF64List{TypeKind::kF64List};
+inline constexpr ValueType ValueType::kStringList{TypeKind::kStringList};
+inline constexpr ValueType ValueType::kPtr{TypeKind::kPtr};
+
+// Writes the canonical spelling.
+std::ostream& operator<<(std::ostream& os, ValueType type);
 
 using ConstantValueType =
     std::variant<int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, float, double, std::string>;
@@ -195,6 +340,21 @@ struct StringListStruct {
   uint64_t len;
 };
 
+// The C form of a list that is not a builtin list, such as list<i32list>,
+// passed and returned by value like the builtin lists. Lists of numbers and
+// strings are always builtin lists, so `data` points to `len` elements that are
+// each a builtin list structure such as I32ListStruct, a ListStruct, or a
+// pointer.
+//
+// Sets, maps, structs, and opaque types have no fixed layout. Their values are
+// plain pointers (void* in C) to whatever the functions that create and read
+// them define. Allocate them with ExecContext::arena.Create<T>(), which also
+// runs ~T() when the execution ends.
+struct ListStruct {
+  void* data;
+  uint64_t len;
+};
+
 using RetType = std::variant<uint8_t, uint16_t, uint32_t, uint64_t, int8_t, int16_t, int32_t, int64_t, float, double,
                              std::vector<uint8_t>, std::vector<uint16_t>, std::vector<uint32_t>, std::vector<uint64_t>,
                              std::vector<int8_t>, std::vector<int16_t>, std::vector<int32_t>, std::vector<int64_t>,
@@ -225,3 +385,10 @@ class TypeHelper {
 };
 
 }  // namespace jitfusion
+
+namespace std {
+template <>
+struct hash<jitfusion::ValueType> {
+  size_t operator()(jitfusion::ValueType type) const { return type.Hash(); }
+};
+}  // namespace std
